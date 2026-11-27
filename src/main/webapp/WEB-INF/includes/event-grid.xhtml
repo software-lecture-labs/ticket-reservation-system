@@ -1,0 +1,56 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets">
+  <!-- Ana sayfa ve kategori sayfasının ortak listesi. Parametreler: listPage, categoryParam. -->
+  <h:panelGroup rendered="#{not empty catalogView.errorMessage}" layout="block" styleClass="state error">
+    <p role="alert"><h:outputText value="#{catalogView.errorMessage}"/></p>
+  </h:panelGroup>
+
+  <h:panelGroup rendered="#{empty catalogView.errorMessage and empty catalogView.events}"
+                layout="block" styleClass="state">
+    <p>Aramanıza uyan etkinlik bulunamadı. Filtreleri değiştirmeyi deneyin.</p>
+  </h:panelGroup>
+
+  <ul class="event-grid">
+    <ui:repeat value="#{catalogView.events}" var="event">
+      <li class="event-card">
+        <!-- Kartın tamamı detay sayfasının bağlantısıdır. -->
+        <h:link outcome="/etkinlik" styleClass="event-link">
+          <f:param name="id" value="#{event.id}"/>
+          <ui:include src="/WEB-INF/includes/poster.xhtml">
+            <ui:param name="item" value="#{event}"/>
+          </ui:include>
+          <span class="card-category">
+            <h:outputText value="#{catalogView.categoryName(event.categoryId)}"/>
+          </span>
+          <span class="card-title"><h:outputText value="#{event.title}"/></span>
+          <span class="card-line"><h:outputText value="#{event.venue}"/></span>
+          <span class="card-line num"><h:outputText value="#{catalogView.formatDate(event.startsAt)}"/></span>
+          <span class="card-price-label">Bilet fiyatı</span>
+          <h:outputText value="#{catalogView.formatPrice(event.ticketPrice)}"
+                        styleClass="#{event.ticketPrice.signum() == 0 ? 'card-price price-free num' : 'card-price num'}"/>
+          <h:outputText value="Tükendi" styleClass="sold-out" rendered="#{event.availableSeats == 0}"/>
+        </h:link>
+      </li>
+    </ui:repeat>
+  </ul>
+
+  <h:panelGroup rendered="#{catalogView.totalPages > 1}" layout="block" styleClass="pager">
+    <h:link outcome="#{listPage}" value="‹ Önceki" rendered="#{catalogView.pageNumber > 1}">
+      <f:param name="city" value="#{catalogView.city}"/>
+      <f:param name="#{categoryParam}" value="#{catalogView.categoryId}"/>
+      <f:param name="q" value="#{catalogView.query}"/>
+      <f:param name="from" value="#{catalogView.from}"/>
+      <f:param name="to" value="#{catalogView.to}"/>
+      <f:param name="page" value="#{catalogView.pageNumber - 1}"/>
+    </h:link>
+    <span>Sayfa #{catalogView.pageNumber} / #{catalogView.totalPages}</span>
+    <h:link outcome="#{listPage}" value="Sonraki ›" rendered="#{catalogView.pageNumber lt catalogView.totalPages}">
+      <f:param name="city" value="#{catalogView.city}"/>
+      <f:param name="#{categoryParam}" value="#{catalogView.categoryId}"/>
+      <f:param name="q" value="#{catalogView.query}"/>
+      <f:param name="from" value="#{catalogView.from}"/>
+      <f:param name="to" value="#{catalogView.to}"/>
+      <f:param name="page" value="#{catalogView.pageNumber + 1}"/>
+    </h:link>
+  </h:panelGroup>
+</ui:composition>

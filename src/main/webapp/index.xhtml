@@ -1,61 +1,56 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core" lang="tr">
-<h:head>
-  <title>Bilet Rezervasyon | Dönem Projesi</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <h:outputStylesheet library="css" name="app.css"/>
-</h:head>
-<h:body>
-  <main>
-    <header><span>DÖNEM PROJESİ · JAVA / JAKARTA EE</span><h1>Bir sonraki etkinliğine yer ayır.</h1>
-      <p>Biletinial / Biletix tarzı etkinlik rezervasyon klonunun başlangıç uygulaması.</p></header>
-    <h:messages styleClass="messages"/>
-    <section aria-labelledby="events-title">
-      <h2 id="events-title">Yaklaşan etkinlikler</h2>
-      <h:dataTable value="#{bookingView.upcomingEvents}" var="event" styleClass="events">
-        <h:column><f:facet name="header">Etkinlik</f:facet><h:outputText value="#{event.title}"/></h:column>
-        <h:column><f:facet name="header">Mekân</f:facet><h:outputText value="#{event.venue}"/></h:column>
-        <h:column><f:facet name="header">Tarih (UTC)</f:facet><h:outputText value="#{event.startsAt}"/></h:column>
-        <h:column><f:facet name="header">Kalan</f:facet><h:outputText value="#{event.availableSeats}"/></h:column>
-        <h:column><f:facet name="header">Fiyat (TL)</f:facet><h:outputText value="#{event.ticketPrice}"/></h:column>
-      </h:dataTable>
-    </section>
-    <div class="forms">
-      <section aria-labelledby="booking-title"><h2 id="booking-title">Rezervasyon yap</h2>
-        <h:form id="booking">
-          <input type="hidden" name="csrfToken" value="#{bookingView.csrfToken}"/>
-          <h:outputLabel for="event" value="Etkinlik"/>
-          <h:selectOneMenu id="event" value="#{bookingView.eventId}" required="true">
-            <f:selectItem itemLabel="Etkinlik seçin" itemValue="#{null}" noSelectionOption="true"/>
-            <f:selectItems value="#{bookingView.upcomingEvents}" var="event" itemValue="#{event.id}" itemLabel="#{event.title}"/>
-          </h:selectOneMenu>
-          <h:outputLabel for="name" value="Ad soyad"/>
-          <h:inputText id="name" value="#{bookingView.customerName}" required="true" maxlength="100"/>
-          <h:outputLabel for="email" value="E-posta"/>
-          <h:inputText id="email" value="#{bookingView.customerEmail}" required="true" maxlength="254"/>
-          <h:outputLabel for="quantity" value="Bilet adedi (1–10)"/>
-          <h:inputText id="quantity" value="#{bookingView.quantity}" required="true"/>
-          <h:commandButton value="Yerimi ayır" action="#{bookingView.book}"/>
-        </h:form>
-      </section>
-      <section aria-labelledby="cancel-title"><h2 id="cancel-title">Rezervasyon iptali</h2>
-        <p>Rezervasyon sırasında verilen numarayı kullanın.</p>
-        <h:form id="cancel">
-          <input type="hidden" name="csrfToken" value="#{bookingView.csrfToken}"/>
-          <h:outputLabel for="reference" value="Rezervasyon numarası"/>
-          <h:inputText id="reference" value="#{bookingView.reservationId}" required="true" maxlength="36"/>
-          <h:commandButton value="Rezervasyonu iptal et" action="#{bookingView.cancel}" styleClass="secondary"/>
-        </h:form>
-        <h:panelGroup rendered="#{not empty bookingView.resultId}" layout="block" styleClass="receipt">
-          <p>Numara: <h:outputText value="#{bookingView.resultId}"/></p>
-          <p>Durum: <h:outputText value="#{bookingView.resultStatus}"/></p>
-          <p>Toplam: <h:outputText value="#{bookingView.resultTotalPrice}"/> TL</p>
-          <p>Koltuklar: <h:outputText value="#{bookingView.resultSeats}"/></p>
-          <p>Tutma süresi sonu (UTC): <h:outputText value="#{bookingView.resultExpiresAt}"/></p>
-        </h:panelGroup>
-      </section>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Etkinlikler | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <!-- Filtreler adres çubuğunda taşınır; filtrelenmiş liste yenilenebilir ve paylaşılabilir. -->
+      <f:viewParam name="city" value="#{catalogView.city}"/>
+      <f:viewParam name="categoryId" value="#{catalogView.categoryId}"/>
+      <f:viewParam name="q" value="#{catalogView.query}"/>
+      <f:viewParam name="from" value="#{catalogView.from}"/>
+      <f:viewParam name="to" value="#{catalogView.to}"/>
+      <f:viewParam name="page" value="#{catalogView.page}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <nav class="container category-tiles" aria-label="Kategoriler">
+      <ul>
+        <ui:repeat value="#{navigationView.categories}" var="category">
+          <li>
+            <h:link outcome="/kategori">
+              <f:param name="id" value="#{category.id}"/>
+              <ui:include src="/WEB-INF/includes/category-icon.xhtml">
+                <ui:param name="categoryName" value="#{category.name}"/>
+              </ui:include>
+              <span><h:outputText value="#{category.name}"/></span>
+            </h:link>
+          </li>
+        </ui:repeat>
+      </ul>
+    </nav>
+
+    <div class="container discover">
+      <h1>Etkinlikleri Keşfet</h1>
+      <p class="section-lead">Şehrindeki etkinlikleri keşfet, biletini hemen al.</p>
+      <ui:include src="/WEB-INF/includes/filter-bar.xhtml">
+        <ui:param name="action" value="index.xhtml"/>
+        <ui:param name="fixedCategory" value="#{false}"/>
+      </ui:include>
     </div>
-    <footer>İskelet sürüm · Ödeme ve üyelik modülleri ekip geliştirmesine ayrılmıştır.</footer>
-  </main>
-</h:body>
-</html>
+
+    <section class="container catalog" aria-labelledby="events-title">
+      <h2 id="events-title">Etkinlikler</h2>
+      <p class="section-lead">
+        <h:outputText value="Yaklaşan etkinlikleri keşfet" rendered="#{empty catalogView.query}"/>
+        <h:outputText value="Arama sonuçları: #{catalogView.query}" rendered="#{not empty catalogView.query}"/>
+      </p>
+      <ui:include src="/WEB-INF/includes/event-grid.xhtml">
+        <ui:param name="listPage" value="/index"/>
+        <ui:param name="categoryParam" value="categoryId"/>
+      </ui:include>
+    </section>
+  </ui:define>
+</ui:composition>

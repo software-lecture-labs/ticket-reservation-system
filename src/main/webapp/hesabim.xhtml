@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Hesabım | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <!-- Sunucu tarafı erişim denetimi: oturum yoksa giriş ekranı açılır. -->
+      <f:viewAction action="#{accountView.requireLogin}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="auth auth-wide">
+      <h1>Hesabım</h1>
+      <p class="section-lead"><h:outputText value="#{accountView.user.email}"/></p>
+
+      <h:form id="logout" styleClass="auth-form">
+        <input type="hidden" name="csrfToken" value="#{accountView.csrfToken}"/>
+        <h:commandButton value="Çıkış yap" action="#{accountView.logout}" styleClass="button button-secondary"/>
+      </h:form>
+
+      <!-- "Rezervasyonlarım" listesi hazır olana kadar iptal, rezervasyon numarasıyla yapılır. -->
+      <section aria-labelledby="cancel-title">
+        <h2 id="cancel-title">Rezervasyon iptali</h2>
+        <p class="hint">Bilet alırken verilen rezervasyon numarasını kullan.</p>
+        <h:form id="cancel" styleClass="auth-form">
+          <input type="hidden" name="csrfToken" value="#{bookingView.csrfToken}"/>
+          <div class="field">
+            <h:outputLabel for="reference" value="Rezervasyon numarası"/>
+            <h:inputText id="reference" value="#{bookingView.reservationId}" required="true" maxlength="36"
+                         requiredMessage="Rezervasyon numarası gerekli."/>
+          </div>
+          <h:commandButton value="Rezervasyonu iptal et" action="#{bookingView.cancel}" styleClass="button"/>
+        </h:form>
+        <h:panelGroup rendered="#{not empty bookingView.resultId}" layout="block" styleClass="receipt">
+          <p>Numara: <h:outputText value="#{bookingView.resultId}"/></p>
+          <p>Durum: <h:outputText value="#{bookingView.resultStatus}"/></p>
+        </h:panelGroup>
+      </section>
+    </div>
+  </ui:define>
+</ui:composition>

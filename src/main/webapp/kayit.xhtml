@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough"
+                template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Üye ol | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="event" value="#{accountView.eventId}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="container auth-split">
+      <div class="auth-main">
+        <h1>Hesabını oluştur</h1>
+        <h:form id="register" styleClass="auth-form">
+          <input type="hidden" name="csrfToken" value="#{accountView.csrfToken}"/>
+          <div class="field">
+            <h:outputLabel for="email" value="E-posta"/>
+            <h:inputText id="email" value="#{accountView.email}" required="true" maxlength="254"
+                         requiredMessage="E-posta gerekli." a:type="email" a:autocomplete="username"
+                         a:placeholder="ad@example.com"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="password" value="Parola"/>
+            <div class="password-field">
+              <h:inputSecret id="password" value="#{accountView.password}" required="true" maxlength="128"
+                             requiredMessage="Parola gerekli." a:autocomplete="new-password"
+                             a:aria-describedby="password-rule" a:data-rule="password-rule"/>
+              <!-- JavaScript kapalıysa düğme gizli kalır; form yine çalışır. -->
+              <button type="button" class="password-toggle" data-toggle="register:password"
+                      aria-pressed="false" aria-label="Parolayı göster" hidden="hidden">
+                <ui:include src="/WEB-INF/includes/eye-icons.xhtml"/>
+              </button>
+            </div>
+            <p id="password-rule" class="rule" data-min="15">En az 15, en fazla 128 karakter.</p>
+          </div>
+          <div class="field">
+            <h:outputLabel for="passwordRepeat" value="Parola (tekrar)"/>
+            <div class="password-field">
+              <h:inputSecret id="passwordRepeat" value="#{accountView.passwordRepeat}" required="true"
+                             maxlength="128" requiredMessage="Parolayı tekrar yaz."
+                             a:autocomplete="new-password" a:aria-describedby="match-rule"
+                             a:data-match="register:password" a:data-rule="match-rule"/>
+              <button type="button" class="password-toggle" data-toggle="register:passwordRepeat"
+                      aria-pressed="false" aria-label="Parola tekrarını göster" hidden="hidden">
+                <ui:include src="/WEB-INF/includes/eye-icons.xhtml"/>
+              </button>
+            </div>
+            <p id="match-rule" class="rule" aria-live="polite"></p>
+          </div>
+          <h:commandButton value="Üye ol" action="#{accountView.register}" styleClass="button button-block"/>
+        </h:form>
+        <p class="auth-switch">
+          Zaten hesabın var mı?
+          <h:link outcome="/giris" value="Giriş yap">
+            <f:param name="event" value="#{accountView.eventId}"/>
+          </h:link>
+        </p>
+      </div>
+      <ui:include src="/WEB-INF/includes/auth-panel.xhtml"/>
+    </div>
+  </ui:define>
+</ui:composition>

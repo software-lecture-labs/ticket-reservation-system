@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough"
+                template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Giriş yap | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="event" value="#{accountView.eventId}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="container auth-split">
+      <div class="auth-main">
+        <h1>Giriş yap</h1>
+        <h:panelGroup rendered="#{not empty accountView.eventId}" layout="block" styleClass="auth-note">
+          <p>Bilet almak için hesabına giriş yap veya üye ol.</p>
+        </h:panelGroup>
+        <h:form id="login" styleClass="auth-form">
+          <input type="hidden" name="csrfToken" value="#{accountView.csrfToken}"/>
+          <div class="field">
+            <h:outputLabel for="email" value="E-posta"/>
+            <h:inputText id="email" value="#{accountView.email}" required="true" maxlength="254"
+                         requiredMessage="E-posta gerekli." a:type="email" a:autocomplete="username"
+                         a:placeholder="ad@example.com"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="password" value="Parola"/>
+            <div class="password-field">
+              <h:inputSecret id="password" value="#{accountView.password}" required="true" maxlength="128"
+                             requiredMessage="Parola gerekli." a:autocomplete="current-password"/>
+              <button type="button" class="password-toggle" data-toggle="login:password"
+                      aria-pressed="false" aria-label="Parolayı göster" hidden="hidden">
+                <ui:include src="/WEB-INF/includes/eye-icons.xhtml"/>
+              </button>
+            </div>
+          </div>
+          <h:commandButton value="Giriş yap" action="#{accountView.login}" styleClass="button button-block"/>
+        </h:form>
+        <p class="auth-switch">
+          Hesabın yok mu?
+          <h:link outcome="/kayit" value="Üye ol">
+            <f:param name="event" value="#{accountView.eventId}"/>
+          </h:link>
+        </p>
+      </div>
+      <ui:include src="/WEB-INF/includes/auth-panel.xhtml"/>
+    </div>
+  </ui:define>
+</ui:composition>
