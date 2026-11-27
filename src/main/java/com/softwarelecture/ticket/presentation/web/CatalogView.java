@@ -24,9 +24,9 @@ import java.util.Locale;
 @RequestScoped
 public class CatalogView {
     static final int PAGE_SIZE = 12;
-    private static final ZoneId ZONE = ZoneId.of("Europe/Istanbul");
+    static final ZoneId ZONE = ZoneId.of("Europe/Istanbul");
     private static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
-    private static final DateTimeFormatter DATE_FORMAT =
+    static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("d MMMM yyyy EEEE, HH:mm", TURKISH);
 
     @Inject

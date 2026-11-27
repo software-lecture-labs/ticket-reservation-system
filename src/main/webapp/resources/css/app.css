@@ -13,9 +13,15 @@
   --free: #166534;
   --danger-bg: #fbeceb;
   --focus: #1d4ed8;
+  --error-line: #dc2626;
+  --error-text: #b91c1c;
+  --error-soft: #fef2f2;
   --radius-control: 8px;
   --radius-card: 12px;
   --shadow-bar: 0 12px 32px rgba(15, 23, 42, 0.10);
+  --icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.500 20h19zM12 10v4M12 17.200v.100'/%3E%3C/svg%3E");
+  --icon-success: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12.500l2.700 2.700L16 9.500'/%3E%3C/svg%3E");
+  --icon-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.800v.100'/%3E%3C/svg%3E");
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
   background: var(--page);
@@ -23,7 +29,10 @@
 
 /* 2. Temel öğeler */
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; line-height: 1.5; }
+/* İçerik kısa olsa da alt bilgi pencerenin altında kalır; uzun sayfada içeriğin sonunda yer alır. */
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; margin: 0; line-height: 1.5; }
+#content { flex: 1 0 auto; }
+.topbar, .site-footer { flex-shrink: 0; }
 h1, h2, h3 { line-height: 1.2; margin: 0; }
 h1 { font-size: clamp(28px, 3vw, 40px); letter-spacing: -0.02em; }
 h2 { font-size: clamp(24px, 2.4vw, 34px); }
@@ -69,6 +78,12 @@ a { color: var(--accent); }
 .account-button:hover { color: var(--accent); border-color: var(--accent); }
 .account-button-active { font-size: 18px; font-weight: 800; color: #fff; background: var(--ink); }
 .account-button-active:hover { color: #fff; background: var(--accent); }
+.account-menu { position: relative; flex: none; margin-left: auto; }
+.account-menu summary { margin: 0; list-style: none; cursor: pointer; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-menu ul { position: absolute; top: calc(100% + 8px); right: 0; z-index: 11; min-width: 210px; margin: 0; padding: 8px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-bar); }
+.account-menu ul a { display: block; padding: 10px 12px; color: var(--ink); text-decoration: none; border-radius: var(--radius-control); }
+.account-menu ul a:hover { background: var(--soft); }
 
 /* 4. Form alanları ve butonlar */
 .field { min-width: 0; }
@@ -80,10 +95,17 @@ input, select { width: 100%; height: 46px; padding: 0 12px; font: inherit; color
 .button-secondary { color: var(--ink); background: var(--surface); border-color: var(--ink); }
 .button-secondary:hover { color: #fff; background: var(--ink); border-color: var(--ink); }
 
-/* 5. Bildirimler */
-.messages { list-style: none; margin-block: 0; padding: 12px 0; overflow-wrap: anywhere; font-weight: 600; }
-.messages li { padding: 4px 0 4px 12px; border-left: 4px solid var(--ink); }
-.messages .message-error { color: var(--accent-strong); border-left-color: var(--accent); }
+/* 5. Bildirimler ve alan hataları. Simgeler CSS maskesidir; metin rengini alır. */
+.alerts { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.alert { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; text-align: left; border: 1px solid; border-radius: 8px; }
+.alert::before { flex: none; width: 18px; height: 18px; margin-top: 1px; content: ""; background: currentColor; -webkit-mask: var(--alert-icon) center / contain no-repeat; mask: var(--alert-icon) center / contain no-repeat; }
+.alert-error { --alert-icon: var(--icon-warning); color: #991b1b; background: var(--error-soft); border-color: #fecaca; }
+.alert-success { --alert-icon: var(--icon-success); color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
+.alert-info { --alert-icon: var(--icon-info); color: #1e3a8a; background: #eff6ff; border-color: #bfdbfe; }
+.field-error { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--error-text); }
+.field-error::before { flex: none; width: 14px; height: 14px; margin-top: 3px; content: ""; background: currentColor; -webkit-mask: var(--icon-warning) center / contain no-repeat; mask: var(--icon-warning) center / contain no-repeat; }
+input.is-invalid, select.is-invalid { border-color: var(--error-line); }
+input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft); outline: 2px solid transparent; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
 .state { margin-top: 20px; padding: 24px; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius-card); }
 .state.error { background: var(--danger-bg); border-color: var(--accent); }
 
@@ -162,6 +184,7 @@ input, select { width: 100%; height: 46px; padding: 0 12px; font: inherit; color
 /* 10. Giriş, kayıt, bilet ve hesap sayfaları */
 .auth { width: min(440px, 92vw); margin: 0 auto; padding: 48px 0 72px; }
 .auth-wide { width: min(640px, 92vw); }
+.form-card { padding: 32px; border: 1px solid var(--line); border-radius: 16px; }
 .auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
 .auth-switch { margin-top: 20px; text-align: center; }
 .auth section { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); }
@@ -184,6 +207,7 @@ input, select { width: 100%; height: 46px; padding: 0 12px; font: inherit; color
 .password-toggle .eye-on, .password-toggle[aria-pressed="true"] .eye-off { display: none; }
 .password-toggle[aria-pressed="true"] .eye-on { display: block; }
 .rule { min-height: 20px; margin-top: 6px; font-size: 13px; color: var(--ink-muted); }
+.rule:empty { min-height: 0; margin-top: 0; }
 /* Durum yalnız renkle anlatılmaz: işaret ve metin de değişir. */
 .rule-ok { font-weight: 600; color: var(--free); }
 .rule-ok::before { content: "✓ "; }
@@ -202,6 +226,31 @@ input, select { width: 100%; height: 46px; padding: 0 12px; font: inherit; color
   .auth-main { padding: 32px 0; }
   .auth-panel { display: none; }
 }
+
+/* Rezervasyonlarım: her kayıt tek bir satır bloğudur; iç içe kart yoktur. */
+.state-action { margin-top: 16px; }
+.reservation-list { margin: 24px 0 0; padding: 0; list-style: none; }
+.reservation { padding: 24px 0; overflow-wrap: anywhere; border-top: 1px solid var(--line); }
+.reservation:last-child { border-bottom: 1px solid var(--line); }
+.reservation-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.reservation-event { min-width: 0; }
+.reservation-event h2 { margin-bottom: 4px; font-size: 20px; }
+.reservation-event h2 a { color: var(--ink); text-decoration: none; }
+.reservation-event h2 a:hover { color: var(--accent); }
+/* Durum yalnız renkle anlatılmaz; metin her zaman görünür. */
+.status { padding: 4px 12px; font-size: 13px; font-weight: 700; color: var(--ink-muted); border: 1px solid var(--line-strong); border-radius: 999px; }
+.status-ACTIVE, .status-REFUND_PENDING { color: var(--ink); background: var(--soft); border-color: var(--ink); }
+.status-CONFIRMED { color: var(--free); border-color: var(--free); }
+.reservation-facts { display: flex; flex-wrap: wrap; gap: 14px 48px; margin: 18px 0 0; }
+.reservation-facts dt { font-size: 12px; color: var(--ink-muted); }
+.reservation-facts dd { margin: 0; font-weight: 700; }
+.reservation-foot { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-top: 16px; }
+.reservation-number { padding-top: 12px; font-size: 13px; color: var(--ink-muted); }
+.cancel-confirm { text-align: right; }
+.cancel-confirm summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; font-weight: 700; list-style: none; border: 1px solid var(--ink); border-radius: var(--radius-control); cursor: pointer; }
+.cancel-confirm summary::-webkit-details-marker { display: none; }
+.cancel-confirm summary:hover { color: #fff; background: var(--ink); }
+.cancel-confirm form p { margin: 10px 0 8px; font-size: 14px; color: var(--ink-muted); }
 
 /* 11. Alt bilgi */
 .site-footer { padding: 40px 0; font-size: 14px; color: var(--ink-muted); background: var(--soft); border-top: 1px solid var(--line); }
@@ -228,6 +277,7 @@ input, select { width: 100%; height: 46px; padding: 0 12px; font: inherit; color
   .topbar-inner { flex-wrap: wrap; padding: 12px 0; }
   .brand { margin-right: auto; }
   .account-button { margin-left: 0; }
+  .account-menu { margin-left: 0; }
   .site-search { order: 1; flex-basis: 100%; }
   .filter-fields, .filter-bar-category .filter-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .segment-date { grid-column: 1 / -1; }
@@ -254,7 +304,9 @@ input, select { width: 100%; height: 46px; padding: 0 12px; font: inherit; color
   .purchase { order: 1; }
   .detail-info { order: 2; }
   .facts div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .cancel-confirm { text-align: left; }
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-card { padding: 20px 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .event-link .poster { transition: none; }

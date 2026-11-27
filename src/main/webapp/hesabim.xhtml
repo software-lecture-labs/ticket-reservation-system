@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
-                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough" template="/WEB-INF/templates/layout.xhtml">
   <ui:define name="title">Hesabım | #{navigationView.brandName}</ui:define>
 
   <ui:define name="metadata">
@@ -13,6 +13,7 @@
   <ui:define name="content">
     <div class="auth auth-wide">
       <h1>Hesabım</h1>
+      <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
       <p class="section-lead"><h:outputText value="#{accountView.user.email}"/></p>
 
       <h:form id="logout" styleClass="auth-form">
@@ -20,7 +21,11 @@
         <h:commandButton value="Çıkış yap" action="#{accountView.logout}" styleClass="button button-secondary"/>
       </h:form>
 
-      <!-- "Rezervasyonlarım" listesi hazır olana kadar iptal, rezervasyon numarasıyla yapılır. -->
+      <p class="state-action">
+        <h:link outcome="/rezervasyonlarim" value="Rezervasyonlarım" styleClass="button"/>
+      </p>
+
+      <!-- Numarayla iptal formu; listedeki iptal düğmesine ek olarak korunur. -->
       <section aria-labelledby="cancel-title">
         <h2 id="cancel-title">Rezervasyon iptali</h2>
         <p class="hint">Bilet alırken verilen rezervasyon numarasını kullan.</p>
@@ -29,7 +34,10 @@
           <div class="field">
             <h:outputLabel for="reference" value="Rezervasyon numarası"/>
             <h:inputText id="reference" value="#{bookingView.reservationId}" required="true" maxlength="36"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
                          requiredMessage="Rezervasyon numarası gerekli."/>
+            <h:message id="reference-error" for="reference" styleClass="field-error"/>
           </div>
           <h:commandButton value="Rezervasyonu iptal et" action="#{bookingView.cancel}" styleClass="button"/>
         </h:form>

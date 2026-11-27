@@ -61,6 +61,21 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// Sunucunun hatalı işaretlediği alanlar mesajlarına bağlanır ve ilkine odaklanılır.
+document.addEventListener('DOMContentLoaded', () => {
+  const invalid = document.querySelectorAll('.is-invalid');
+  invalid.forEach((input) => {
+    const error = document.getElementById(`${input.id}-error`);
+    if (error) {
+      const described = input.getAttribute('aria-describedby');
+      input.setAttribute('aria-describedby', described ? `${described} ${error.id}` : error.id);
+    }
+  });
+  if (invalid.length > 0) {
+    invalid[0].focus();
+  }
+});
+
 // Geri tuşuyla dönülen sayfada form yeniden kullanılabilir.
 window.addEventListener('pageshow', () => {
   document.querySelectorAll('form[data-sent]').forEach((form) => {

@@ -6,6 +6,7 @@ import com.softwarelecture.ticket.application.service.ReservationService;
 import com.softwarelecture.ticket.domain.exception.DomainException;
 import com.softwarelecture.ticket.domain.model.Event;
 import com.softwarelecture.ticket.domain.model.Reservation;
+import com.softwarelecture.ticket.domain.model.ReservationStatus;
 import com.softwarelecture.ticket.presentation.security.CurrentAccount;
 import com.softwarelecture.ticket.presentation.security.SessionCsrf;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,8 +20,10 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.math.BigDecimal;
 
 @Named
@@ -54,7 +57,7 @@ public class BookingView {
             result = reservations.create(formOwner(), new CreateReservation(eventId, customerName, customerEmail, quantity));
             reservationId = result.getId().toString();
             message(FacesMessage.SEVERITY_INFO, "Koltuklar ödeme için tutuldu. Son tarih: "
-                    + result.getExpiresAt() + ". Rezervasyon: " + reservationId);
+                    + formatTime(result.getExpiresAt()) + " (Türkiye saati). Rezervasyon: " + reservationId);
         } catch (DomainException exception) {
             message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
         }
@@ -63,17 +66,40 @@ public class BookingView {
     public void cancel() {
         try {
             result = reservations.cancel(formOwner(), UUID.fromString(reservationId));
-            String text = switch (result.getStatus()) {
-                case REFUND_PENDING -> "İade talebi alındı; ödeme iadesi onaylandığında koltuklar serbest kalacak.";
-                case EXPIRED -> "Rezervasyonun süresi doldu; koltuklar serbest bırakıldı.";
-                default -> "Rezervasyon iptal edildi; kontenjan iade edildi.";
-            };
-            message(FacesMessage.SEVERITY_INFO, text);
+            message(FacesMessage.SEVERITY_INFO, cancellationMessage(result.getStatus()));
         } catch (IllegalArgumentException exception) {
             message(FacesMessage.SEVERITY_ERROR, "Geçerli bir rezervasyon numarası girin.");
         } catch (DomainException exception) {
             message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
         }
+    }
+
+    static String cancellationMessage(ReservationStatus status) {
+        return switch (status) {
+            case REFUND_PENDING -> "İade talebi alındı; ödeme iadesi onaylandığında koltuklar serbest kalacak.";
+            case EXPIRED -> "Rezervasyonun süresi doldu; koltuklar serbest bırakıldı.";
+            default -> "Rezervasyon iptal edildi; kontenjan iade edildi.";
+        };
+    }
+
+    static String statusText(ReservationStatus status) {
+        return switch (status) {
+            case ACTIVE -> "Ödeme bekliyor";
+            case CONFIRMED -> "Onaylandı";
+            case CANCELLED -> "İptal edildi";
+            case EXPIRED -> "Süresi doldu";
+            case REFUND_PENDING -> "İade bekleniyor";
+            case REFUNDED -> "İade edildi";
+        };
+    }
+
+    /** Kayıtlar UTC tutulur; ekranda Türkiye saati ve Türkçe tarih gösterilir. */
+    static String formatTime(Instant instant) {
+        return CatalogView.DATE_FORMAT.format(instant.atZone(CatalogView.ZONE));
+    }
+
+    static String seatText(List<Integer> seats) {
+        return seats.stream().sorted().map(String::valueOf).collect(Collectors.joining(", "));
     }
 
     public String getCsrfToken() {
@@ -104,8 +130,8 @@ public class BookingView {
     public String getReservationId() { return reservationId; }
     public void setReservationId(String reservationId) { this.reservationId = reservationId; }
     public String getResultId() { return result == null ? null : result.getId().toString(); }
-    public String getResultStatus() { return result == null ? null : result.getStatus().name(); }
+    public String getResultStatus() { return result == null ? null : statusText(result.getStatus()); }
     public BigDecimal getResultTotalPrice() { return result == null ? null : result.getTotalPrice(); }
-    public String getResultSeats() { return result == null ? null : result.getSeatNumbers().toString(); }
-    public String getResultExpiresAt() { return result == null || result.getExpiresAt() == null ? null : result.getExpiresAt().toString(); }
+    public String getResultSeats() { return result == null ? null : seatText(result.getSeatNumbers()); }
+    public String getResultExpiresAt() { return result == null || result.getExpiresAt() == null ? null : formatTime(result.getExpiresAt()); }
 }

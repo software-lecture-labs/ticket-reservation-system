@@ -1,0 +1,7 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough">
+  <!-- Belirli bir alana bağlı olmayan mesajlar. Alan hataları ilgili girdinin altında gösterilir.
+       Uygulamadaki bilgi düzeyi mesajlar tamamlanan işlemleri bildirdiği için başarı kutusu kullanılır. -->
+  <h:messages globalOnly="true" styleClass="alerts" infoClass="alert alert-success" warnClass="alert alert-info"
+              errorClass="alert alert-error" fatalClass="alert alert-error" a:aria-live="polite"/>
+</ui:composition>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough"
+                template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Rezervasyonlarım | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="page" value="#{myReservationsView.page}"/>
+      <!-- Sunucu tarafı erişim denetimi: oturum yoksa giriş ekranı açılır. -->
+      <f:viewAction action="#{accountView.requireLogin}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="container page-section">
+      <h1>Rezervasyonlarım</h1>
+      <p class="section-lead">En yeni rezervasyon en üstte. Saatler Türkiye saatidir.</p>
+      <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
+
+      <h:panelGroup rendered="#{not empty myReservationsView.errorMessage}" layout="block" styleClass="state error"
+                    a:role="alert">
+        <p><h:outputText value="#{myReservationsView.errorMessage}"/></p>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{empty myReservationsView.items and empty myReservationsView.errorMessage}"
+                    layout="block" styleClass="state">
+        <ui:fragment rendered="#{myReservationsView.pageNumber eq 1}">
+          <p>Henüz rezervasyonun yok.</p>
+          <p class="state-action"><h:link outcome="/index" value="Etkinlikleri keşfet" styleClass="button"/></p>
+        </ui:fragment>
+        <ui:fragment rendered="#{myReservationsView.pageNumber gt 1}">
+          <p>Bu sayfada rezervasyon yok.</p>
+          <p class="state-action">
+            <h:link outcome="/rezervasyonlarim" value="İlk sayfaya dön" styleClass="button button-secondary"/>
+          </p>
+        </ui:fragment>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{not empty myReservationsView.items}" layout="block">
+        <ul class="reservation-list">
+          <ui:repeat value="#{myReservationsView.items}" var="reservation">
+            <ui:param name="bookedEvent" value="#{myReservationsView.event(reservation.eventId)}"/>
+            <li class="reservation">
+              <div class="reservation-head">
+                <div class="reservation-event">
+                  <h2>
+                    <h:link outcome="/etkinlik" value="#{bookedEvent.title}" rendered="#{not empty bookedEvent}">
+                      <f:param name="id" value="#{reservation.eventId}"/>
+                    </h:link>
+                    <h:outputText value="Etkinlik yayında değil" rendered="#{empty bookedEvent}"/>
+                  </h2>
+                  <ui:fragment rendered="#{not empty bookedEvent}">
+                    <p class="card-line num">#{catalogView.formatDate(bookedEvent.startsAt)}</p>
+                    <p class="card-line"><h:outputText value="#{bookedEvent.venue}"/></p>
+                  </ui:fragment>
+                </div>
+                <p class="status status-#{reservation.status}">#{myReservationsView.statusLabel(reservation.status)}</p>
+              </div>
+
+              <dl class="reservation-facts num">
+                <div><dt>Bilet adedi</dt><dd>#{reservation.quantity}</dd></div>
+                <div><dt>Koltuk no</dt><dd>#{myReservationsView.seatLabel(reservation.seatNumbers)}</dd></div>
+                <div><dt>Toplam</dt><dd>#{catalogView.formatPrice(reservation.totalPrice)}</dd></div>
+                <div><dt>Oluşturulma</dt><dd>#{catalogView.formatDate(reservation.createdAt)}</dd></div>
+                <ui:fragment rendered="#{reservation.status eq 'ACTIVE' and not empty reservation.expiresAt}">
+                  <div><dt>Son ödeme zamanı</dt><dd>#{catalogView.formatDate(reservation.expiresAt)}</dd></div>
+                </ui:fragment>
+              </dl>
+
+              <div class="reservation-foot">
+                <p class="reservation-number num">Rezervasyon no: #{reservation.id}</p>
+                <h:panelGroup rendered="#{myReservationsView.isCancellable(reservation.status)}" layout="block">
+                  <!-- İptal geri alınamadığı için iki adımlıdır; betik gerektirmez. -->
+                  <details class="cancel-confirm">
+                    <summary>İptal et</summary>
+                    <h:form>
+                      <input type="hidden" name="csrfToken" value="#{myReservationsView.csrfToken}"/>
+                      <input type="hidden" name="reservationId" value="#{reservation.id}"/>
+                      <p>Bu işlem geri alınamaz.</p>
+                      <h:commandButton value="Evet, iptal et" action="#{myReservationsView.cancel}"
+                                       styleClass="button"/>
+                    </h:form>
+                  </details>
+                </h:panelGroup>
+              </div>
+            </li>
+          </ui:repeat>
+        </ul>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{myReservationsView.totalPages gt 1}" layout="block">
+        <nav class="pager" aria-label="Rezervasyon sayfaları">
+          <h:link outcome="/rezervasyonlarim" value="Önceki" rendered="#{myReservationsView.pageNumber gt 1}">
+            <f:param name="page" value="#{myReservationsView.pageNumber - 1}"/>
+          </h:link>
+          <span>Sayfa #{myReservationsView.pageNumber} / #{myReservationsView.totalPages}</span>
+          <h:link outcome="/rezervasyonlarim" value="Sonraki"
+                  rendered="#{myReservationsView.pageNumber lt myReservationsView.totalPages}">
+            <f:param name="page" value="#{myReservationsView.pageNumber + 1}"/>
+          </h:link>
+        </nav>
+      </h:panelGroup>
+    </div>
+  </ui:define>
+</ui:composition>

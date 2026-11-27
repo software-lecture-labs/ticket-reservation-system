@@ -6,8 +6,8 @@
   <title><ui:insert name="title">#{navigationView.brandName}</ui:insert></title>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <!-- Stil her değiştiğinde v değeri artırılır; tarayıcı önbelleğindeki eski dosya kullanılmaz. -->
-  <h:outputStylesheet library="css" name="app.css?v=8"/>
-  <h:outputScript library="js" name="forms.js?v=8"/>
+  <h:outputStylesheet library="css" name="app.css?v=10"/>
+  <h:outputScript library="js" name="forms.js?v=10"/>
 </h:head>
 <h:body>
   <!-- Satır içi SVG etiketlerine xmlns yazılmaz: Faces, iç içe ad alanı tanımından sonra kapanış etiketi yutuyor. -->
@@ -76,7 +76,7 @@
         </button>
       </form>
 
-      <!-- Yuvarlak hesap simgesi: ziyaretçiyi girişe, oturum açan kullanıcıyı hesabına götürür. -->
+      <!-- Yuvarlak hesap simgesi: ziyaretçiyi girişe götürür, oturum açan kullanıcıya hesap menüsünü açar. -->
       <h:link outcome="/giris" styleClass="account-button" rendered="#{empty accountView.user}"
               a:aria-label="Giriş yap veya üye ol" title="Giriş yap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -85,12 +85,20 @@
           <path d="M5.500 19c1.200-3 3.600-4.500 6.500-4.500s5.300 1.500 6.500 4.500"/>
         </svg>
       </h:link>
-      <h:link outcome="/hesabim" value="#{accountView.initial}" styleClass="account-button account-button-active"
-              rendered="#{not empty accountView.user}" a:aria-label="Hesabım" title="Hesabım"/>
+      <ui:fragment rendered="#{not empty accountView.user}">
+        <details class="account-menu">
+          <summary class="account-button account-button-active" aria-label="Hesap menüsü" title="Hesap menüsü">
+            <h:outputText value="#{accountView.initial}"/>
+          </summary>
+          <ul>
+            <li><h:link outcome="/rezervasyonlarim" value="Rezervasyonlarım"/></li>
+            <li><h:link outcome="/hesabim" value="Hesabım"/></li>
+          </ul>
+        </details>
+      </ui:fragment>
     </div>
   </header>
   <main id="content">
-    <h:messages styleClass="messages container" errorClass="message-error" fatalClass="message-error"/>
     <ui:insert name="content"/>
   </main>
   <footer class="site-footer">
@@ -119,6 +127,7 @@
             <li><h:link outcome="/kayit" value="Üye ol"/></li>
           </ui:fragment>
           <ui:fragment rendered="#{not empty accountView.user}">
+            <li><h:link outcome="/rezervasyonlarim" value="Rezervasyonlarım"/></li>
             <li><h:link outcome="/hesabim" value="Hesabım"/></li>
           </ui:fragment>
         </ul>

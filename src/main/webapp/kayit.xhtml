@@ -14,18 +14,24 @@
     <div class="container auth-split">
       <div class="auth-main">
         <h1>Hesabını oluştur</h1>
+        <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
         <h:form id="register" styleClass="auth-form">
           <input type="hidden" name="csrfToken" value="#{accountView.csrfToken}"/>
           <div class="field">
             <h:outputLabel for="email" value="E-posta"/>
             <h:inputText id="email" value="#{accountView.email}" required="true" maxlength="254"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
                          requiredMessage="E-posta gerekli." a:type="email" a:autocomplete="username"
                          a:placeholder="ad@example.com"/>
+            <h:message id="email-error" for="email" styleClass="field-error"/>
           </div>
           <div class="field">
             <h:outputLabel for="password" value="Parola"/>
             <div class="password-field">
               <h:inputSecret id="password" value="#{accountView.password}" required="true" maxlength="128"
+                             styleClass="#{component.valid ? '' : 'is-invalid'}"
+                             a:aria-invalid="#{component.valid ? 'false' : 'true'}"
                              requiredMessage="Parola gerekli." a:autocomplete="new-password"
                              a:aria-describedby="password-rule" a:data-rule="password-rule"/>
               <!-- JavaScript kapalıysa düğme gizli kalır; form yine çalışır. -->
@@ -35,11 +41,14 @@
               </button>
             </div>
             <p id="password-rule" class="rule" data-min="15">En az 15, en fazla 128 karakter.</p>
+            <h:message id="password-error" for="password" styleClass="field-error"/>
           </div>
           <div class="field">
             <h:outputLabel for="passwordRepeat" value="Parola (tekrar)"/>
             <div class="password-field">
               <h:inputSecret id="passwordRepeat" value="#{accountView.passwordRepeat}" required="true"
+                             styleClass="#{component.valid ? '' : 'is-invalid'}"
+                             a:aria-invalid="#{component.valid ? 'false' : 'true'}"
                              maxlength="128" requiredMessage="Parolayı tekrar yaz."
                              a:autocomplete="new-password" a:aria-describedby="match-rule"
                              a:data-match="register:password" a:data-rule="match-rule"/>
@@ -49,6 +58,7 @@
               </button>
             </div>
             <p id="match-rule" class="rule" aria-live="polite"></p>
+            <h:message id="passwordRepeat-error" for="passwordRepeat" styleClass="field-error"/>
           </div>
           <h:commandButton value="Üye ol" action="#{accountView.register}" styleClass="button button-block"/>
         </h:form>

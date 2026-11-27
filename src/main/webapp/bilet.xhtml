@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
-                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough" template="/WEB-INF/templates/layout.xhtml">
   <ui:define name="title">Bilet al | #{navigationView.brandName}</ui:define>
 
   <ui:define name="metadata">
@@ -13,46 +13,65 @@
 
   <ui:define name="content">
     <div class="auth auth-wide">
-      <h1>Bilet al</h1>
-      <p class="section-lead">Koltukların ödeme için süreli olarak tutulur. Ödeme ekranı henüz hazır değil.</p>
+      <div class="form-card">
+        <h1>Bilet al</h1>
+        <p class="section-lead">Koltukların ödeme aşaması için süreli olarak ayrılır.</p>
+        <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
 
-      <!-- Koltuk seçimi ekranı gelene kadar koltuklar otomatik atanır. -->
-      <h:form id="booking" styleClass="auth-form" rendered="#{empty bookingView.resultId}">
-        <input type="hidden" name="csrfToken" value="#{bookingView.csrfToken}"/>
-        <div class="field">
-          <h:outputLabel for="event" value="Etkinlik"/>
-          <h:selectOneMenu id="event" value="#{bookingView.eventId}" required="true"
-                           requiredMessage="Etkinlik seçin.">
-            <f:selectItem itemLabel="Etkinlik seçin" itemValue="#{null}" noSelectionOption="true"/>
-            <f:selectItems value="#{bookingView.upcomingEvents}" var="event" itemValue="#{event.id}" itemLabel="#{event.title}"/>
-          </h:selectOneMenu>
-        </div>
-        <div class="field">
-          <h:outputLabel for="name" value="Ad soyad"/>
-          <h:inputText id="name" value="#{bookingView.customerName}" required="true" maxlength="100"
-                       requiredMessage="Ad soyad gerekli."/>
-        </div>
-        <div class="field">
-          <h:outputLabel for="email" value="E-posta"/>
-          <h:inputText id="email" value="#{bookingView.customerEmail}" required="true" maxlength="254"
-                       requiredMessage="E-posta gerekli."/>
-        </div>
-        <div class="field">
-          <h:outputLabel for="quantity" value="Bilet adedi (1–10)"/>
-          <h:inputText id="quantity" value="#{bookingView.quantity}" required="true"
-                       requiredMessage="Bilet adedi gerekli."/>
-        </div>
-        <h:commandButton value="Yerimi ayır" action="#{bookingView.book}" styleClass="button button-block"/>
-      </h:form>
+        <!-- Koltuk seçimi ekranı gelene kadar koltuklar otomatik atanır. -->
+        <h:form id="booking" styleClass="auth-form" rendered="#{empty bookingView.resultId}">
+          <input type="hidden" name="csrfToken" value="#{bookingView.csrfToken}"/>
+          <div class="field">
+            <h:outputLabel for="event" value="Etkinlik"/>
+            <h:selectOneMenu id="event" value="#{bookingView.eventId}" required="true"
+                             styleClass="#{component.valid ? '' : 'is-invalid'}"
+                             a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                             requiredMessage="Etkinlik seçin.">
+              <f:selectItem itemLabel="Etkinlik seçin" itemValue="#{null}" noSelectionOption="true"/>
+              <f:selectItems value="#{bookingView.upcomingEvents}" var="event" itemValue="#{event.id}" itemLabel="#{event.title}"/>
+            </h:selectOneMenu>
+            <h:message id="event-error" for="event" styleClass="field-error"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="name" value="Ad soyad"/>
+            <h:inputText id="name" value="#{bookingView.customerName}" required="true" maxlength="100"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                         requiredMessage="Ad soyad gerekli."
+                         validatorMessage="Ad soyad 1–100 karakter olmalı."/>
+            <h:message id="name-error" for="name" styleClass="field-error"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="email" value="E-posta"/>
+            <h:inputText id="email" value="#{bookingView.customerEmail}" required="true" maxlength="254"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                         requiredMessage="E-posta gerekli."
+                         validatorMessage="Geçerli bir e-posta adresi yaz."/>
+            <h:message id="email-error" for="email" styleClass="field-error"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="quantity" value="Bilet adedi (1–10)"/>
+            <h:inputText id="quantity" value="#{bookingView.quantity}" required="true"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                         requiredMessage="Bilet adedi gerekli."
+                         converterMessage="Bilet adedi sayı olmalı."
+                         validatorMessage="Bilet adedi 1 ile 10 arasında olmalı."/>
+            <h:message id="quantity-error" for="quantity" styleClass="field-error"/>
+          </div>
+          <h:commandButton value="Yerimi ayır" action="#{bookingView.book}" styleClass="button button-block"/>
+        </h:form>
 
-      <h:panelGroup rendered="#{not empty bookingView.resultId}" layout="block" styleClass="receipt">
-        <p>Numara: <h:outputText value="#{bookingView.resultId}"/></p>
-        <p>Durum: <h:outputText value="#{bookingView.resultStatus}"/></p>
-        <p>Toplam: <h:outputText value="#{bookingView.resultTotalPrice}"/> TL</p>
-        <p>Koltuklar: <h:outputText value="#{bookingView.resultSeats}"/></p>
-        <p>Tutma süresi sonu (UTC): <h:outputText value="#{bookingView.resultExpiresAt}"/></p>
-        <p><h:link outcome="/hesabim" value="Hesabıma git"/></p>
-      </h:panelGroup>
+        <h:panelGroup rendered="#{not empty bookingView.resultId}" layout="block" styleClass="receipt">
+          <p>Numara: <h:outputText value="#{bookingView.resultId}"/></p>
+          <p>Durum: <h:outputText value="#{bookingView.resultStatus}"/></p>
+          <p>Toplam: <h:outputText value="#{bookingView.resultTotalPrice}"/> TL</p>
+          <p>Koltuklar: <h:outputText value="#{bookingView.resultSeats}"/></p>
+          <p>Tutma süresi sonu (Türkiye saati): <h:outputText value="#{bookingView.resultExpiresAt}"/></p>
+          <p><h:link outcome="/hesabim" value="Hesabıma git"/></p>
+        </h:panelGroup>
+      </div>
     </div>
   </ui:define>
 </ui:composition>
