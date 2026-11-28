@@ -1,0 +1,28 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:ui="jakarta.faces.facelets"
+                xmlns:h="jakarta.faces.html" xmlns:fn="jakarta.tags.functions">
+  <!-- Etkinlik kaydında görsel alanı olmadığı için afiş desen, tarih ve addan çizilir. Parametre: item. -->
+  <ui:param name="dateParts" value="#{fn:split(catalogView.formatDate(item.startsAt), ' ')}"/>
+  <ui:param name="tone" value="#{empty item.categoryId ? 0 : item.categoryId mod 3}"/>
+  <div class="poster poster-#{tone}" aria-hidden="true">
+    <svg class="poster-art" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" fill="none"
+         stroke="#ffffff" focusable="false">
+      <ui:fragment rendered="#{tone == 0}">
+        <circle cx="250" cy="130" r="50" stroke-opacity="0.24"/>
+        <circle cx="250" cy="130" r="95" stroke-opacity="0.18"/>
+        <circle cx="250" cy="130" r="140" stroke-opacity="0.13"/>
+        <circle cx="250" cy="130" r="185" stroke-opacity="0.09"/>
+      </ui:fragment>
+      <ui:fragment rendered="#{tone == 1}">
+        <path d="M20 330L300 50M80 340L330 90M140 350L340 150" stroke-opacity="0.14" stroke-width="16"/>
+        <path d="M0 300L260 40" stroke-opacity="0.28"/>
+      </ui:fragment>
+      <ui:fragment rendered="#{tone == 2}">
+        <rect x="120" y="80" width="150" height="150" stroke-opacity="0.24"/>
+        <rect x="162" y="48" width="150" height="150" stroke-opacity="0.17"/>
+        <rect x="78" y="122" width="150" height="150" stroke-opacity="0.12"/>
+      </ui:fragment>
+    </svg>
+    <span class="poster-date num">#{dateParts[0]} #{dateParts[1]}</span>
+    <span class="poster-title"><h:outputText value="#{item.title}"/></span>
+  </div>
+</ui:composition>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+      xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough" lang="tr">
+<ui:insert name="metadata"/>
+<h:head>
+  <title><ui:insert name="title">#{navigationView.brandName}</ui:insert></title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <!-- Stil her değiştiğinde v değeri artırılır; tarayıcı önbelleğindeki eski dosya kullanılmaz. -->
+  <h:outputStylesheet library="css" name="app.css?v=20"/>
+  <h:outputScript library="js" name="forms.js?v=20"/>
+</h:head>
+<h:body>
+  <!-- Satır içi SVG etiketlerine xmlns yazılmaz: Faces, iç içe ad alanı tanımından sonra kapanış etiketi yutuyor. -->
+  <a class="skip-link" href="#content">İçeriğe geç</a>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <h:link outcome="/index" styleClass="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z"/>
+          <path d="M15 6v12" stroke-dasharray="2 2"/>
+        </svg>
+        <h:outputText value="#{navigationView.brandName}"/>
+      </h:link>
+
+      <details class="category-menu">
+        <summary>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/>
+            <rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/>
+            <rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/>
+            <rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/>
+          </svg>
+          <span>Kategori</span>
+        </summary>
+        <ul>
+          <ui:repeat value="#{navigationView.categories}" var="category">
+            <li>
+              <h:link outcome="/kategori" value="#{category.name}">
+                <f:param name="id" value="#{category.id}"/>
+              </h:link>
+            </li>
+          </ui:repeat>
+        </ul>
+      </details>
+
+      <form method="get" action="#{request.contextPath}/index.xhtml" class="site-search" role="search"
+            aria-label="Şehir ve etkinlik adıyla ara">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/>
+          <circle cx="12" cy="9.5" r="2.5"/>
+        </svg>
+        <label class="sr-only" for="nav-city">Aranacak şehir</label>
+        <select id="nav-city" name="city" class="site-search-city">
+          <option value="">Tüm şehirler</option>
+          <ui:repeat value="#{navigationView.cities}" var="cityName">
+            <ui:fragment rendered="#{cityName eq param.city}">
+              <option value="#{cityName}" selected="selected">#{cityName}</option>
+            </ui:fragment>
+            <ui:fragment rendered="#{cityName ne param.city}">
+              <option value="#{cityName}">#{cityName}</option>
+            </ui:fragment>
+          </ui:repeat>
+        </select>
+        <label class="sr-only" for="nav-q">Etkinlik adı</label>
+        <input id="nav-q" type="search" name="q" value="#{param.q}" maxlength="100"
+               placeholder="Etkinlik ara..." class="site-search-text"/>
+        <button type="submit" class="site-search-button" aria-label="Ara">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               aria-hidden="true" focusable="false">
+            <circle cx="11" cy="11" r="6.5"/>
+            <path d="M16 16l4.500 4.500"/>
+          </svg>
+        </button>
+      </form>
+
+      <!-- Yuvarlak hesap simgesi: ziyaretçiyi girişe götürür, oturum açan kullanıcıya hesap menüsünü açar. -->
+      <h:link outcome="/giris" styleClass="account-button" rendered="#{empty accountView.user}"
+              a:aria-label="Giriş yap veya üye ol" title="Giriş yap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+             aria-hidden="true" focusable="false">
+          <circle cx="12" cy="9" r="3.5"/>
+          <path d="M5.500 19c1.200-3 3.600-4.500 6.500-4.500s5.300 1.500 6.500 4.500"/>
+        </svg>
+      </h:link>
+      <ui:fragment rendered="#{not empty accountView.user}">
+        <details class="account-menu">
+          <summary class="account-button account-button-active" aria-label="Hesap menüsü" title="Hesap menüsü">
+            <h:outputText value="#{accountView.initial}"/>
+          </summary>
+          <ul>
+            <li><h:link outcome="/rezervasyonlarim" value="Rezervasyonlarım"/></li>
+            <li><h:link outcome="/hesabim" value="Hesabım"/></li>
+            <ui:fragment rendered="#{accountView.admin}">
+              <li><h:link outcome="/yonetim" value="Yönetim"/></li>
+            </ui:fragment>
+          </ul>
+        </details>
+      </ui:fragment>
+    </div>
+  </header>
+  <main id="content">
+    <ui:insert name="content"/>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <p class="footer-brand"><h:outputText value="#{navigationView.brandName}"/></p>
+        <p>Etkinlik biletleri için çevrim içi rezervasyon.</p>
+      </div>
+      <nav aria-label="Alt bilgi kategorileri">
+        <p class="footer-title">Kategoriler</p>
+        <ul>
+          <ui:repeat value="#{navigationView.categories}" var="category">
+            <li>
+              <h:link outcome="/kategori" value="#{category.name}">
+                <f:param name="id" value="#{category.id}"/>
+              </h:link>
+            </li>
+          </ui:repeat>
+        </ul>
+      </nav>
+      <nav aria-label="Alt bilgi hesap bağlantıları">
+        <p class="footer-title">Hesap</p>
+        <ul>
+          <ui:fragment rendered="#{empty accountView.user}">
+            <li><h:link outcome="/giris" value="Giriş yap"/></li>
+            <li><h:link outcome="/kayit" value="Üye ol"/></li>
+          </ui:fragment>
+          <ui:fragment rendered="#{not empty accountView.user}">
+            <li><h:link outcome="/rezervasyonlarim" value="Rezervasyonlarım"/></li>
+            <li><h:link outcome="/hesabim" value="Hesabım"/></li>
+          </ui:fragment>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</h:body>
+</html>

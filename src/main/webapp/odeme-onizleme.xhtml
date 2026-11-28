@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Ödeme önizlemesi | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <!-- Önizleme yalnız yöneticiye açıktır ve gerçek rezervasyon akışından bağlantı almaz. -->
+      <f:viewAction action="#{adminAccess.openPage}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <!-- Yalnız sayfa düzeni: aşağıdaki veriler sabit örnektir. Ödeme veya rezervasyon servisi çağrılmaz.
+         Arka uç bağlantısı hazır olduğunda örnek veriler gerçek servis verisiyle değiştirilir. -->
+    <div class="container page-section">
+      <div class="confirm">
+        <p class="alert alert-info">Önizleme: Veriler örnektir. Ödeme alınmaz.</p>
+        <div class="confirm-head">
+          <h1>Ödeme</h1>
+          <p class="section-lead">Ödeme henüz kullanıma açık değil.</p>
+        </div>
+
+        <article class="ticket" aria-label="Örnek ödeme özeti">
+          <div class="ticket-part">
+            <h2>Örnek Etkinlik</h2>
+            <p class="num">1 Ocak 2030 Salı, 20:00</p>
+            <p>Örnek Salon</p>
+          </div>
+          <div class="ticket-part ticket-row">
+            <div>
+              <p class="ticket-label">Koltuklar</p>
+              <ul class="ticket-seats num" aria-label="Örnek koltuklar">
+                <li>12</li>
+                <li>13</li>
+              </ul>
+            </div>
+            <div class="ticket-end">
+              <p class="ticket-label">Toplam</p>
+              <p class="ticket-value num">440,00 TL</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Form dışında ve pasif bir düğmedir; hiçbir istek göndermez. -->
+        <button type="button" class="button button-block" disabled="disabled">Ödemeyi tamamla</button>
+        <p class="preview-next"><h:link outcome="/bilet-onizleme" value="Bilet düzenini gör"/></p>
+      </div>
+    </div>
+  </ui:define>
+</ui:composition>
