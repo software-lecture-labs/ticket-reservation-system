@@ -63,7 +63,10 @@ public class CheckoutTransactions {
         }
         if (payments.findByReservationId(reservationId).stream()
                 .anyMatch(payment -> payment.getStatus() != PaymentStatus.DECLINED)) {
-            throw new DomainException(DomainException.Kind.CONFLICT, "Rezervasyon için başka bir ödeme girişimi var.");
+            // Aynı anahtarlı eşzamanlı istek, yukarıdaki anahtar sorgusundan sonra commit etmiş olabilir.
+            return readExisting(userId, reservationId, idempotencyKey).orElseThrow(() ->
+                    new DomainException(DomainException.Kind.CONFLICT,
+                            "Rezervasyon için başka bir ödeme girişimi var."));
         }
         Payment payment = Payment.create(reservationId, userId, idempotencyKey, reservation.getTotalPrice(), clock.instant());
         payments.save(payment);

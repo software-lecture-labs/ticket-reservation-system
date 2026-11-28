@@ -115,6 +115,20 @@ class CheckoutTransactionsTest {
     }
 
     @Test
+    void replaysAConcurrentWinnerThatCommittedAfterTheKeyLookup() {
+        CheckoutResult winner = checkout.begin(OWNER, first.getId(), KEY);
+
+        payments.hiddenKeyReads = 1;
+        CheckoutResult replay = checkout.begin(OWNER, first.getId(), KEY);
+
+        assertEquals(winner.paymentId(), replay.paymentId());
+        assertFalse(replay.newAttempt());
+        assertEquals(1, payments.rows.size());
+        payments.hiddenKeyReads = 1;
+        assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "another-key"));
+    }
+
+    @Test
     void allowsDifferentKeyOnlyAfterDefinitiveDecline() {
         checkout.begin(OWNER, first.getId(), KEY);
         assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "another-key"));
@@ -337,6 +351,8 @@ class CheckoutTransactionsTest {
         private final List<Payment> rows = new ArrayList<>();
         private PersistenceException writeFailure;
         private int keyReads;
+        /** Henüz commit edilmemiş kaydı görmeyen anahtar sorgularını taklit eder. */
+        private int hiddenKeyReads;
 
         @Override
         public void save(Payment payment) {
@@ -349,6 +365,10 @@ class CheckoutTransactionsTest {
         @Override
         public Optional<Payment> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey) {
             keyReads++;
+            if (hiddenKeyReads > 0) {
+                hiddenKeyReads--;
+                return Optional.empty();
+            }
             return rows.stream().filter(payment -> payment.getUserId().equals(userId)
                     && payment.getIdempotencyKey().equals(idempotencyKey)).findFirst();
         }
