@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough"
+                template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Etkinlik yönetimi | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="page" value="#{adminEventsView.page}"/>
+      <f:viewParam name="removed" value="#{adminEventsView.removed}"/>
+      <!-- Sunucu tarafı erişim denetimi: yalnız yönetici. -->
+      <f:viewAction action="#{adminAccess.openPage}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="container page-section">
+      <div class="admin-head">
+        <div>
+          <h1>Etkinlik yönetimi</h1>
+          <p class="section-lead">Yayında olan ve tarihi gelmemiş etkinlikler.</p>
+        </div>
+        <h:link outcome="/yonetim-etkinlik" value="Yeni etkinlik" styleClass="button"/>
+      </div>
+      <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
+
+      <h:panelGroup rendered="#{not empty adminEventsView.removedId}" layout="block" styleClass="state undo">
+        <p>Bu ekrandan ayrılırsan yayından kaldırdığın etkinliği panelden geri getiremezsin.</p>
+        <h:form>
+          <input type="hidden" name="csrfToken" value="#{adminAccess.csrfToken}"/>
+          <input type="hidden" name="eventId" value="#{adminEventsView.removedId}"/>
+          <h:commandButton value="Geri al" action="#{adminEventsView.activate}" styleClass="button button-secondary"/>
+        </h:form>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{not empty adminEventsView.errorMessage}" layout="block" styleClass="state error"
+                    a:role="alert">
+        <p><h:outputText value="#{adminEventsView.errorMessage}"/></p>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{empty adminEventsView.items and empty adminEventsView.errorMessage}"
+                    layout="block" styleClass="state">
+        <p>#{adminEventsView.pageNumber eq 1 ? 'Yayında, tarihi gelmemiş etkinlik yok.' : 'Bu sayfada etkinlik yok.'}</p>
+        <ui:fragment rendered="#{adminEventsView.pageNumber gt 1}">
+          <p class="state-action"><h:link outcome="/yonetim" value="İlk sayfaya dön" styleClass="button button-secondary"/></p>
+        </ui:fragment>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{not empty adminEventsView.items}" layout="block">
+        <table class="admin-table">
+          <caption class="sr-only">Yayındaki etkinlikler</caption>
+          <thead>
+            <tr>
+              <th scope="col">Etkinlik</th>
+              <th scope="col">Tarih</th>
+              <th scope="col">Fiyat</th>
+              <th scope="col">Kalan / Toplam</th>
+              <th scope="col">İşlem</th>
+            </tr>
+          </thead>
+          <tbody>
+            <ui:repeat value="#{adminEventsView.items}" var="item">
+              <tr>
+                <th scope="row">
+                  <span class="admin-title"><h:outputText value="#{item.title}"/></span>
+                  <span class="card-line"><h:outputText value="#{item.venue}"/></span>
+                </th>
+                <td data-label="Tarih" class="num">#{catalogView.formatDate(item.startsAt)}</td>
+                <td data-label="Fiyat" class="num">#{catalogView.formatPrice(item.ticketPrice)}</td>
+                <td data-label="Kalan / Toplam" class="num">#{item.availableSeats} / #{item.capacity}</td>
+                <td data-label="İşlem">
+                  <div class="admin-actions">
+                    <h:link outcome="/yonetim-etkinlik" value="Düzenle" styleClass="button button-secondary"
+                            a:aria-label="Düzenle: #{item.title}">
+                      <f:param name="id" value="#{item.id}"/>
+                    </h:link>
+                    <!-- İki adımlıdır; betik gerektirmez. -->
+                    <details class="cancel-confirm">
+                      <summary>Yayından kaldır</summary>
+                      <h:form>
+                        <input type="hidden" name="csrfToken" value="#{adminAccess.csrfToken}"/>
+                        <input type="hidden" name="eventId" value="#{item.id}"/>
+                        <p>Etkinlik listeden kalkar. Yalnız hemen ardından “Geri al” ile geri getirebilirsin.</p>
+                        <h:commandButton value="Evet, kaldır" action="#{adminEventsView.deactivate}"
+                                         styleClass="button"/>
+                      </h:form>
+                    </details>
+                  </div>
+                </td>
+              </tr>
+            </ui:repeat>
+          </tbody>
+        </table>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{adminEventsView.totalPages gt 1}" layout="block">
+        <nav class="pager" aria-label="Etkinlik sayfaları">
+          <h:link outcome="/yonetim" value="Önceki" rendered="#{adminEventsView.pageNumber gt 1}">
+            <f:param name="page" value="#{adminEventsView.pageNumber - 1}"/>
+          </h:link>
+          <span>Sayfa #{adminEventsView.pageNumber} / #{adminEventsView.totalPages}</span>
+          <h:link outcome="/yonetim" value="Sonraki"
+                  rendered="#{adminEventsView.pageNumber lt adminEventsView.totalPages}">
+            <f:param name="page" value="#{adminEventsView.pageNumber + 1}"/>
+          </h:link>
+        </nav>
+      </h:panelGroup>
+    </div>
+  </ui:define>
+</ui:composition>

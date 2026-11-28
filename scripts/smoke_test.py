@@ -269,7 +269,7 @@ def run(base):
     expect(int(sql("SELECT count(*) FROM events WHERE venue_id IS NOT NULL AND category_id IS NOT NULL")) >= 3,
            "demo events are linked to a venue and category")
     with urllib.request.urlopen(base + "/", timeout=30) as response:
-        expect(b"booking" in response.read(), "Jakarta Faces booking page renders")
+        expect(b'id="events-title"' in response.read(), "Jakarta Faces home page renders")
 
     with ExitStack() as stack:
         accounts = [stack.enter_context(test_account(base, role)) for role in ("USER", "USER", "ADMIN")]

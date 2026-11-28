@@ -15,6 +15,7 @@ Taban: `http://localhost:8080/api`. JSON ve UTF-8 kullanılır. Tarihler ISO 860
 | GET | `/events/{id}/seats` | `200`, numaralı koltukların uygunluğu; rezervasyon/kişi kimliği içermez |
 | GET | `/venues` | `200`, mekânlar (şehir, ad, id sırasıyla) |
 | GET | `/categories` | `200`, kategoriler (ad, id sırasıyla) |
+| GET | `/events/inactive?page=0&size=100` | **ADMIN**, `200`, tarihi geçmiş olanlar dahil pasif etkinlikler; toplam kayıt sayısı `X-Total-Count` başlığındadır |
 | POST | `/events` | **ADMIN**, `201`, yeni etkinlik ve `Location` header |
 | PUT | `/events/{id}` | **ADMIN**, `200`, güncellenen etkinlik |
 | POST | `/events/{id}/deactivate` | **ADMIN**, `200`, etkinlik pasife alındı (`active:false`) |
@@ -77,6 +78,7 @@ docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 --single-transaction
 | Yöntem ve yol (/api altında) | Anonim | USER | ADMIN | CSRF |
 |---|---|---|---|---|
 | GET /health, /events, /events/{id}, /venues, /categories | Açık | Açık | Açık | Yok |
+| GET /events/inactive | 401 | 403 | İzinli | Yok |
 | POST /events, PUT /events/{id}, POST /events/{id}/deactivate, POST /events/{id}/activate | 401 | 403 | İzinli | Gerekli |
 | POST /auth/register, GET /auth/csrf | Açık | Açık | Açık | Yok |
 | POST /auth/login | Açık | Hesap geçişi | Hesap geçişi | Oturuma bağlı |
@@ -157,7 +159,11 @@ Kapasite güncellemesinde satılan/tutulan koltuk sayısı (`capacity - availabl
 
 #### Silme yerine pasife alma
 
-Etkinlik silinmez. Rezervasyonu, ödemesi veya bileti olan bir etkinliğin silinmesi veritabanı yabancı anahtarlarıyla engellenir ve geçmişi bozardı. `POST /api/events/{id}/deactivate` etkinliği pasife alır: katalogdan ve `GET /api/events/{id}` yanıtından kalkar, yeni rezervasyon `409` (`Etkinlik satışa kapalı.`) alır. Mevcut rezervasyonlar okunabilir, iptal ve iade akışları çalışmaya devam eder. `POST /api/events/{id}/activate` etkinliği geri açar. İki işlem de tekrarlansa aynı sonucu verir. Şema: [`009-event-management.sql`](../docker/postgres/009-event-management.sql) (`events.active BOOLEAN NOT NULL DEFAULT TRUE`).
+Etkinlik silinmez. Rezervasyonu, ödemesi veya bileti olan bir etkinliğin silinmesi veritabanı yabancı anahtarlarıyla engellenir ve geçmişi bozardı. `POST /api/events/{id}/deactivate` etkinliği pasife alır: katalogdan ve `GET /api/events/{id}` yanıtından kalkar, yeni rezervasyon `409` (`Etkinlik satışa kapalı.`) alır. Mevcut rezervasyonlar okunabilir, iptal ve iade akışları çalışmaya devam eder. `POST /api/events/{id}/activate` etkinliği geri açar. İki işlem de tekrarlansa aynı sonucu verir.
+
+Yönetici pasif etkinlikleri `GET /api/events/inactive` ile bulur (**ADMIN**; yanıt `Cache-Control: no-store` taşır). Gövde katalog listesiyle aynı biçimde düz bir dizidir, toplam sayı `X-Total-Count` başlığındadır. `page` ve `size` sınırları katalogla aynıdır; sıralama başlangıç zamanı en ileride olandan geriye doğrudur. Tarihi geçmiş pasif etkinlikler de listelenir; yeniden aktif edilseler bile herkese açık katalog yalnızca gelecekteki etkinlikleri gösterir. Arayüz aynı listeyi `EventService.listInactive(page, size)` ile okuyabilir; servis rol denetlemediği için çağıran sayfa yönetici denetimini kendisi yapar.
+
+Şema: [`009-event-management.sql`](../docker/postgres/009-event-management.sql) (`events.active BOOLEAN NOT NULL DEFAULT TRUE`).
 
 Daha önce `008` uygulanmış bir volume için yükseltme:
 

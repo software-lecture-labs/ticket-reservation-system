@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">Bilet önizlemesi | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <!-- Önizleme yalnız yöneticiye açıktır ve gerçek rezervasyon akışından bağlantı almaz. -->
+      <f:viewAction action="#{adminAccess.openPage}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <!-- Yalnız sayfa düzeni: aşağıdaki veriler sabit örnektir. Gerçek bilet kodu, karekod veya barkod
+         gösterilmez. Arka uç bağlantısı hazır olduğunda gerçek bilet verisi kullanılır. -->
+    <div class="container page-section">
+      <div class="confirm">
+        <p class="alert alert-info">Önizleme: Bu bilet geçerli değildir.</p>
+        <div class="confirm-head">
+          <h1>Örnek bilet</h1>
+        </div>
+
+        <article class="ticket" aria-label="Örnek bilet düzeni">
+          <div class="ticket-part">
+            <h2>Örnek Etkinlik</h2>
+            <p class="num">1 Ocak 2030 Salı, 20:00</p>
+            <p>Örnek Salon</p>
+          </div>
+          <div class="ticket-part">
+            <p class="ticket-label">Koltuklar</p>
+            <ul class="ticket-seats num" aria-label="Örnek koltuklar">
+              <li>12</li>
+              <li>13</li>
+            </ul>
+          </div>
+          <div class="ticket-part">
+            <p class="ticket-label">Bilet kodu</p>
+            <p class="ticket-value">ÖRNEK — GEÇERSİZ</p>
+          </div>
+        </article>
+
+        <p class="preview-next"><h:link outcome="/odeme-onizleme" value="Ödeme düzenine dön"/></p>
+      </div>
+    </div>
+  </ui:define>
+</ui:composition>

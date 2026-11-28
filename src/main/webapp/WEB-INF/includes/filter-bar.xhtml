@@ -1,0 +1,88 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough">
+  <!-- Parametreler: action (hedef sayfa dosyası), fixedCategory (kategori sayfasında true), clearPage. -->
+  <form method="get" action="#{request.contextPath}/#{action}"
+        class="filter-bar #{fixedCategory ? 'filter-bar-category' : ''}" aria-label="Etkinlikleri filtrele">
+    <div class="filter-fields">
+      <ui:fragment rendered="#{fixedCategory}">
+        <input type="hidden" name="id" value="#{catalogView.categoryId}"/>
+      </ui:fragment>
+      <ui:fragment rendered="#{not fixedCategory}">
+        <!-- Üst bardaki isim araması, filtre değiştirilirken korunur. -->
+        <input type="hidden" name="q" value="#{catalogView.query}"/>
+      </ui:fragment>
+      <div class="segment">
+        <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/>
+          <circle cx="12" cy="9.5" r="2.5"/>
+        </svg>
+        <div class="segment-field">
+          <label for="city">Şehir</label>
+          <select id="city" name="city">
+            <option value="">Tümü</option>
+            <ui:repeat value="#{navigationView.cities}" var="cityName">
+              <ui:fragment rendered="#{cityName eq catalogView.city}">
+                <option value="#{cityName}" selected="selected">#{cityName}</option>
+              </ui:fragment>
+              <ui:fragment rendered="#{cityName ne catalogView.city}">
+                <option value="#{cityName}">#{cityName}</option>
+              </ui:fragment>
+            </ui:repeat>
+          </select>
+        </div>
+      </div>
+      <ui:fragment rendered="#{not fixedCategory}">
+        <div class="segment">
+          <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+               stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/>
+            <rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/>
+            <rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/>
+            <rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/>
+          </svg>
+          <div class="segment-field">
+            <label for="categoryId">Kategori</label>
+            <select id="categoryId" name="categoryId">
+              <option value="">Tümü</option>
+              <ui:repeat value="#{navigationView.categories}" var="category">
+                <ui:fragment rendered="#{category.id.toString() eq catalogView.categoryId}">
+                  <option value="#{category.id}" selected="selected">#{category.name}</option>
+                </ui:fragment>
+                <ui:fragment rendered="#{category.id.toString() ne catalogView.categoryId}">
+                  <option value="#{category.id}">#{category.name}</option>
+                </ui:fragment>
+              </ui:repeat>
+            </select>
+          </div>
+        </div>
+      </ui:fragment>
+      <div class="segment segment-date">
+        <svg class="segment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <rect x="3.5" y="5" width="17" height="15.5" rx="2"/>
+          <path d="M3.5 10h17M8 3v4M16 3v4"/>
+        </svg>
+        <fieldset class="segment-field date-range">
+          <legend>Tarih</legend>
+          <label class="sr-only" for="from">Başlangıç tarihi</label>
+          <input id="from" type="date" name="from" value="#{catalogView.from}"/>
+          <span aria-hidden="true">–</span>
+          <label class="sr-only" for="to">Bitiş tarihi</label>
+          <input id="to" type="date" name="to" value="#{catalogView.to}"/>
+        </fieldset>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="filter-button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+             aria-hidden="true" focusable="false">
+          <path d="M4 7h10M18 7h2M4 17h2M10 17h10"/>
+          <circle cx="16" cy="7" r="2"/>
+          <circle cx="8" cy="17" r="2"/>
+        </svg>
+        <span>Filtrele</span>
+      </button>
+    </div>
+  </form>
+</ui:composition>

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">#{empty eventDetailView.event ? 'Etkinlik' : eventDetailView.event.title} | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="id" value="#{eventDetailView.id}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <ui:fragment rendered="#{empty eventDetailView.event}">
+      <div class="container page-section">
+        <h1>Etkinlik bulunamadı</h1>
+        <p class="section-lead">Bu etkinlik yayında değil veya adres hatalı.</p>
+        <p><h:link outcome="/index" value="Ana sayfaya dön"/></p>
+      </div>
+    </ui:fragment>
+
+    <ui:fragment rendered="#{not empty eventDetailView.event}">
+      <ui:param name="item" value="#{eventDetailView.event}"/>
+      <ui:param name="venue" value="#{eventDetailView.venue}"/>
+      <ui:param name="categoryLabel" value="#{catalogView.categoryName(item.categoryId)}"/>
+      <div class="container page-section">
+        <nav class="breadcrumb" aria-label="Sayfa yolu">
+          <ol>
+            <li><h:link outcome="/index" value="Ana Sayfa"/></li>
+            <ui:fragment rendered="#{not empty categoryLabel}">
+              <li>
+                <h:link outcome="/kategori" value="#{categoryLabel}">
+                  <f:param name="id" value="#{item.categoryId}"/>
+                </h:link>
+              </li>
+            </ui:fragment>
+            <li aria-current="page"><h:outputText value="#{item.title}"/></li>
+          </ol>
+        </nav>
+
+        <div class="detail">
+          <div class="detail-poster">
+            <ui:include src="/WEB-INF/includes/poster.xhtml">
+              <ui:param name="item" value="#{item}"/>
+            </ui:include>
+          </div>
+
+          <div class="detail-info">
+            <p class="card-category"><h:outputText value="#{categoryLabel}"/></p>
+            <h1><h:outputText value="#{item.title}"/></h1>
+            <h2>Etkinlik bilgileri</h2>
+            <dl class="facts">
+              <div>
+                <dt>Tarih ve saat</dt>
+                <dd class="num"><h:outputText value="#{catalogView.formatDate(item.startsAt)}"/></dd>
+              </div>
+              <div>
+                <dt>Mekân</dt>
+                <dd><h:outputText value="#{item.venue}"/></dd>
+              </div>
+              <ui:fragment rendered="#{not empty venue}">
+                <div>
+                  <dt>Şehir</dt>
+                  <dd><h:outputText value="#{venue.city}"/></dd>
+                </div>
+                <div>
+                  <dt>Adres</dt>
+                  <dd><h:outputText value="#{venue.address}"/></dd>
+                </div>
+              </ui:fragment>
+              <div>
+                <dt>Kalan koltuk</dt>
+                <dd class="num"><h:outputText value="#{item.availableSeats}"/> / <h:outputText value="#{item.capacity}"/></dd>
+              </div>
+            </dl>
+          </div>
+
+          <aside class="purchase" aria-label="Bilet satın alma">
+            <p class="card-price-label">Bilet fiyatı</p>
+            <p class="purchase-price num">
+              <h:outputText value="#{catalogView.formatPrice(item.ticketPrice)}"
+                            styleClass="#{item.ticketPrice.signum() == 0 ? 'price-free' : ''}"/>
+            </p>
+            <h:link outcome="/bilet" value="Bilet Al" styleClass="button button-block"
+                    rendered="#{eventDetailView.onSale}">
+              <f:param name="event" value="#{item.id}"/>
+            </h:link>
+            <h:outputText value="Bilet satışı kapalı veya tükendi." styleClass="sold-out"
+                          rendered="#{not eventDetailView.onSale}"/>
+            <h:panelGroup rendered="#{eventDetailView.onSale and empty accountView.user}" layout="block">
+              <p class="hint">Bilet almak için giriş yapman veya üye olman gerekir.</p>
+            </h:panelGroup>
+          </aside>
+        </div>
+      </div>
+    </ui:fragment>
+  </ui:define>
+</ui:composition>

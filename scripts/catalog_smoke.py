@@ -80,17 +80,25 @@ def check_catalog(base, user, admin, sql, expect):
             deleted = False
         expect(not deleted, "database refuses to delete an event that has reservations")
 
+        def inactive_ids():
+            return [item["id"] for item in api(admin, "/api/events/inactive")[1]]
+
+        expect(anonymous.api("/api/events/inactive")[0] == 401, "anonymous cannot list inactive events")
+        expect(api(user, "/api/events/inactive")[0] == 403, "USER cannot list inactive events")
+        expect(event_id not in inactive_ids(), "active event is not in the inactive list")
         expect(api(user, path + "/deactivate", None, "POST")[0] == 403, "USER cannot deactivate events")
         status, body = api(admin, path + "/deactivate", None, "POST")
         expect(status == 200 and body["active"] is False, "admin deactivates the event")
         expect(all(item["id"] != event_id for item in anonymous.api("/api/events")[1])
                and anonymous.api(path)[0] == 404, "inactive event disappears from the public catalog")
+        expect(event_id in inactive_ids(), "admin finds the deactivated event in the inactive list")
         status, _ = api(user, "/api/reservations", {"eventId": event_id, "customerName": "Katalog",
                         "customerEmail": "katalog@example.com", "quantity": 1}, "POST")
         expect(status == 409, "inactive event accepts no new reservations")
         expect(api(user, "/api/reservations/" + held["id"])[0] == 200, "existing reservation history is preserved")
         expect(api(admin, path + "/activate", None, "POST")[1]["active"] is True
                and anonymous.api(path)[0] == 200, "admin reactivates the event")
+        expect(event_id not in inactive_ids(), "reactivated event leaves the inactive list")
     finally:
         sql(f"DELETE FROM reservations WHERE event_id={event_id}; DELETE FROM events WHERE id={event_id}")
 
@@ -153,6 +161,17 @@ def check_catalog_search(base, admin, sql, expect):
         window = f"&from={e2['startsAt']}&to={e3['startsAt']}"
         expect(ids(search(title + window)[1]) == [e2["id"]], "date range includes from and excludes to")
 
+        # Turkish letters: the database lowercases both sides, so "İstanbul" must match however it is typed.
+        istanbul = next(v for v in venues if v["city"].startswith("İst"))
+        e4 = create("İstanbul Gecesi", istanbul, c0, 403)
+        in_istanbul = [item["id"] for item in (e1, e2, e3, e4) if item["venueId"] == istanbul["id"]]
+        for spelling in ("İstanbul", "İSTANBUL", "istanbul", "ISTANBUL"):
+            expect(ids(search(title + "&city=" + quote(spelling))[1]) == in_istanbul,
+                   f"city filter matches '{spelling}' with Turkish letters")
+        for spelling in ("İstanbul Gecesi", "ISTANBUL GECESI", "istanbul gecesi"):
+            expect(ids(search("title=" + quote(marker + " " + spelling))[1]) == [e4["id"]],
+                   f"title filter matches '{spelling}'")
+
         # '%' and '_' are literal characters in user input, not LIKE wildcards.
         expect(search("title=" + quote(marker + "_"))[1] == [], "underscore is not a wildcard")
         expect(search("title=" + quote(marker + "%"))[1] == [], "percent sign is not a wildcard")
@@ -166,6 +185,6 @@ def check_catalog_search(base, admin, sql, expect):
 
         expect(admin[0].api(f"/api/events/{e2['id']}/deactivate", None, admin[2], "POST")[0] == 200, "deactivate fixture")
         status, body, total = search(title)
-        expect(ids(body) == [e1["id"], e3["id"]] and total == "2", "inactive events leave the filtered catalog")
+        expect(ids(body) == [e1["id"], e3["id"], e4["id"]] and total == "3", "inactive events leave the filtered catalog")
     finally:
         sql(f"DELETE FROM events WHERE title LIKE '{marker}%'")

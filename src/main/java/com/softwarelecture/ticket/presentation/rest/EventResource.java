@@ -60,6 +60,18 @@ public class EventResource {
 
     // Aşağıdaki yönetim uçları yalnız ADMIN içindir; yazma istekleri ayrıca geçerli CSRF belirteci ister.
 
+    /** Pasife alınmış etkinlikler; gövde ve {@code X-Total-Count} başlığı katalog listesiyle aynı biçimdedir. */
+    @GET
+    @Path("/inactive")
+    @ProtectedOperation(adminOnly = true)
+    public Response inactive(@QueryParam("page") @DefaultValue("0") int page,
+                             @QueryParam("size") @DefaultValue("100") int size) {
+        EventPage result = events.listInactive(page, size);
+        List<EventResponse> items = result.items().stream().map(EventResponse::new).toList();
+        return Response.ok(items).header("X-Total-Count", result.totalElements())
+                .header("Cache-Control", "no-store").build();
+    }
+
     @POST
     @ProtectedOperation(adminOnly = true)
     @Consumes(MediaType.APPLICATION_JSON)
