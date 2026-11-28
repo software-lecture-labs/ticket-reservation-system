@@ -82,3 +82,69 @@ window.addEventListener('pageshow', () => {
     delete form.dataset.sent;
   });
 });
+
+// Koltuk seçimi: özet, adet ve toplam anlık güncellenir. Adet ve çakışma denetimi sunucudadır.
+const SEAT_LIMIT = 10;
+
+function updateSeatSummary() {
+  const summary = document.querySelector('[data-seat-summary]');
+  if (!summary) {
+    return;
+  }
+  const selected = Array.from(document.querySelectorAll('input[name="seat"]:checked'), (box) => box.value);
+  summary.querySelector('.seat-chips').replaceChildren(...selected.map((number) => {
+    const item = document.createElement('li');
+    item.textContent = number;
+    return item;
+  }));
+  summary.querySelector('[data-seat-count]').textContent = String(selected.length);
+  const price = Number(summary.dataset.price);
+  const money = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  summary.querySelector('[data-seat-total]').textContent = price === 0
+    ? 'Ücretsiz' : `${money.format(price * selected.length)} TL`;
+  const quantity = document.getElementById('booking:quantity');
+  if (quantity) {
+    quantity.value = String(Math.max(1, selected.length));
+  }
+}
+
+document.addEventListener('change', (event) => {
+  const box = event.target;
+  if (!box.matches('input[name="seat"]')) {
+    return;
+  }
+  const limit = document.querySelector('[data-seat-limit]');
+  if (box.checked && document.querySelectorAll('input[name="seat"]:checked').length > SEAT_LIMIT) {
+    box.checked = false;
+    limit.textContent = `En fazla ${SEAT_LIMIT} koltuk seçebilirsin.`;
+  } else {
+    limit.textContent = '';
+  }
+  updateSeatSummary();
+});
+window.addEventListener('pageshow', updateSeatSummary);
+
+// Geri sayım yalnız rezervasyondan sonra, sunucunun verdiği son tarihten gösterilir.
+document.addEventListener('DOMContentLoaded', () => {
+  const countdown = document.querySelector('[data-expires]');
+  if (!countdown) {
+    return;
+  }
+  // Date en fazla milisaniye hassasiyeti bekler.
+  const deadline = Date.parse(countdown.dataset.expires.replace(/(\.\d{3})\d+/, '$1'));
+  if (Number.isNaN(deadline)) {
+    return;
+  }
+  let timer = null;
+  const tick = () => {
+    const left = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    countdown.textContent = left > 0 ? clock : 'Süre doldu';
+    if (left === 0) {
+      clearInterval(timer);
+    }
+  };
+  countdown.closest('[data-countdown-row]').hidden = false;
+  tick();
+  timer = setInterval(tick, 1000);
+});

@@ -105,6 +105,10 @@ public class MyReservationsView {
         return BookingView.statusText(status);
     }
 
+    public String statusLabelFor(Reservation reservation) {
+        return BookingView.statusText(reservation.getStatus(), reservation.getTotalPrice());
+    }
+
     /** Yalnız düğmenin görünürlüğünü belirler; iptale izin verme kararı sunucudaki kurallardadır. */
     public boolean isCancellable(ReservationStatus status) {
         return status == ReservationStatus.ACTIVE || status == ReservationStatus.CONFIRMED;

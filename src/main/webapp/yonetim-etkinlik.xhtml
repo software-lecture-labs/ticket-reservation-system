@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough"
+                template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">#{adminEventFormView.editing ? 'Etkinliği düzenle' : 'Yeni etkinlik'} | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="id" value="#{adminEventFormView.id}"/>
+      <!-- Sunucu tarafı erişim denetimi: yalnız yönetici. -->
+      <f:viewAction action="#{adminEventFormView.open}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="auth auth-wide">
+      <h1>#{adminEventFormView.editing ? 'Etkinliği düzenle' : 'Yeni etkinlik'}</h1>
+      <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
+
+      <h:panelGroup rendered="#{adminEventFormView.missing}" layout="block" styleClass="state">
+        <p>Etkinlik bulunamadı veya yayında değil.</p>
+        <p class="state-action"><h:link outcome="/yonetim" value="Yönetim listesine dön"/></p>
+      </h:panelGroup>
+
+      <h:form id="event" styleClass="auth-form" rendered="#{not adminEventFormView.missing}">
+        <input type="hidden" name="csrfToken" value="#{adminAccess.csrfToken}"/>
+        <input type="hidden" name="eventId" value="#{adminEventFormView.id}"/>
+
+        <div class="field">
+          <h:outputLabel for="title" value="Etkinlik adı"/>
+          <h:inputText id="title" value="#{adminEventFormView.title}" required="true" maxlength="150"
+                       styleClass="#{component.valid ? '' : 'is-invalid'}"
+                       a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                       requiredMessage="Etkinlik adı gerekli."
+                       validatorMessage="Etkinlik adı 1–150 karakter olmalı."/>
+          <h:message id="title-error" for="title" styleClass="field-error"/>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <h:outputLabel for="category" value="Kategori"/>
+            <h:selectOneMenu id="category" value="#{adminEventFormView.categoryId}" required="true"
+                             converter="jakarta.faces.Long"
+                             styleClass="#{component.valid ? '' : 'is-invalid'}"
+                             a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                             requiredMessage="Kategori seç.">
+              <f:selectItem itemLabel="Kategori seç" itemValue="#{null}" noSelectionOption="true"/>
+              <f:selectItems value="#{navigationView.categories}" var="category" itemValue="#{category.id}"
+                             itemLabel="#{category.name}"/>
+            </h:selectOneMenu>
+            <h:message id="category-error" for="category" styleClass="field-error"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="venue" value="Mekân"/>
+            <h:selectOneMenu id="venue" value="#{adminEventFormView.venueId}" required="true"
+                             converter="jakarta.faces.Long"
+                             styleClass="#{component.valid ? '' : 'is-invalid'}"
+                             a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                             requiredMessage="Mekân seç.">
+              <f:selectItem itemLabel="Mekân seç" itemValue="#{null}" noSelectionOption="true"/>
+              <f:selectItems value="#{adminEventFormView.venues}" var="venue" itemValue="#{venue.id}"
+                             itemLabel="#{venue.name} — #{venue.city}"/>
+            </h:selectOneMenu>
+            <h:message id="venue-error" for="venue" styleClass="field-error"/>
+          </div>
+        </div>
+
+        <div class="field">
+          <h:outputLabel for="startsAt" value="Tarih ve saat (Türkiye saati)"/>
+          <h:inputText id="startsAt" value="#{adminEventFormView.startsAt}" required="true" a:type="datetime-local"
+                       styleClass="#{component.valid ? '' : 'is-invalid'}"
+                       a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                       requiredMessage="Tarih ve saat gerekli."/>
+          <h:message id="startsAt-error" for="startsAt" styleClass="field-error"/>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <h:outputLabel for="capacity" value="Kontenjan"/>
+            <h:inputText id="capacity" value="#{adminEventFormView.capacity}" required="true" a:inputmode="numeric"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                         requiredMessage="Kontenjan gerekli."
+                         converterMessage="Kontenjan tam sayı olmalı."
+                         validatorMessage="Kontenjan 1 ile 100000 arasında olmalı."/>
+            <h:message id="capacity-error" for="capacity" styleClass="field-error"/>
+          </div>
+          <div class="field">
+            <h:outputLabel for="price" value="Bilet fiyatı (TL)"/>
+            <h:inputText id="price" value="#{adminEventFormView.price}" required="true" maxlength="13"
+                         a:inputmode="decimal" a:aria-describedby="price-hint"
+                         styleClass="#{component.valid ? '' : 'is-invalid'}"
+                         a:aria-invalid="#{component.valid ? 'false' : 'true'}"
+                         requiredMessage="Bilet fiyatı gerekli."/>
+            <h:message id="price-error" for="price" styleClass="field-error"/>
+            <p class="hint" id="price-hint">Ücretsiz etkinlik için 0 yaz.</p>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <h:link outcome="/yonetim" value="Vazgeç" styleClass="button button-secondary"/>
+          <h:commandButton value="Kaydet" action="#{adminEventFormView.save}" styleClass="button"/>
+        </div>
+      </h:form>
+    </div>
+  </ui:define>
+</ui:composition>

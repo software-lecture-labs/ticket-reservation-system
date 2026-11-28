@@ -110,8 +110,8 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .state.error { background: var(--danger-bg); border-color: var(--accent); }
 
 /* 6. Kategori kutuları */
-.category-tiles { padding: 28px 0; border-bottom: 1px solid var(--line); }
-.category-tiles ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.category-tiles { margin-top: 22px; }
+.category-tiles ul { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .category-tiles a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 132px; min-height: 92px; padding: 10px; font-size: 14px; font-weight: 700; text-align: center; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--radius-card); }
 .category-tiles a:hover { color: var(--accent); border-color: var(--accent); }
 .category-icon { width: 30px; height: 30px; }
@@ -189,7 +189,6 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .auth-switch { margin-top: 20px; text-align: center; }
 .auth section { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); }
 .auth h2 { font-size: 22px; }
-.receipt { margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; font-size: 14px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 
 /* Giriş ve üyelik: solda form, sağda tanıtım paneli */
 .auth-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 620px; margin-block: 32px 56px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; }
@@ -252,6 +251,102 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .cancel-confirm summary:hover { color: #fff; background: var(--ink); }
 .cancel-confirm form p { margin: 10px 0 8px; font-size: 14px; color: var(--ink-muted); }
 
+/* Koltuk seçimi: solda numaralar, sağda özet ve form. */
+.booking-title { overflow-wrap: anywhere; }
+.booking { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 40px; align-items: start; margin-top: 24px; }
+.booking-single { grid-template-columns: minmax(0, 440px); }
+.seat-area { min-width: 0; }
+.seat-legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0 0 14px; font-size: 14px; list-style: none; border-bottom: 1px solid var(--line); }
+.seat-legend li { display: flex; align-items: center; gap: 8px; }
+.seat-legend .seat-box { width: 28px; min-height: 28px; }
+.seat-note { margin: 12px 0 0; }
+/* Yalnız klavyeyle üzerine gelince görünür. */
+.seat-skip { display: inline-block; margin-top: 8px; }
+.seat-skip:not(:focus) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.seat-group { margin: 20px 0 0; padding: 0; border: 0; }
+.seat-group legend { margin-bottom: 10px; padding: 0; font-size: 14px; font-weight: 700; }
+.seat-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; }
+.seat { position: relative; display: block; margin: 0; }
+/* Kutu görünmez ama odaklanabilir kalır; klavye ve ekran okuyucu gerçek onay kutusunu kullanır. */
+.seat input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seat input:disabled { cursor: not-allowed; }
+.seat-box { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; font-size: 14px; font-weight: 700; background: var(--surface); border: 1px solid var(--field-line); border-radius: var(--radius-control); pointer-events: none; }
+.seat input:enabled:hover + .seat-box { border: 2px solid var(--accent); }
+.seat input:focus-visible + .seat-box { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Durumlar renkten bağımsız da ayrılır: seçilide onay işareti, doluda kesik kenarlık ve çarpı. */
+.seat input:checked + .seat-box, .seat-box-selected { color: #fff; background: var(--accent); border: 2px solid var(--ink); }
+.seat input:checked + .seat-box::after, .seat-box-selected::after { position: absolute; top: 3px; right: 5px; width: 5px; height: 9px; content: ""; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.seat input:disabled + .seat-box, .seat-box-taken { color: var(--ink-muted); background: linear-gradient(to top right, transparent calc(50% - 1px), var(--line-strong) 50%, transparent calc(50% + 1px)), linear-gradient(to top left, transparent calc(50% - 1px), var(--line-strong) 50%, transparent calc(50% + 1px)), var(--soft); border: 1px dashed var(--field-line); }
+.seat input:disabled + .seat-box .seat-number { padding: 0 3px; background: var(--soft); border-radius: 4px; }
+
+.booking-panel { position: sticky; top: 96px; min-width: 0; max-height: calc(100vh - 112px); overflow-y: auto; padding: 24px; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-bar); }
+.booking-panel h2 { font-size: 20px; }
+.booking-panel h3 { font-size: 16px; }
+.booking-panel .auth-form { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.seat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.seat-chips li { min-width: 38px; padding: 3px 10px; font-size: 14px; font-weight: 700; text-align: center; border: 1px solid var(--ink); border-radius: 999px; }
+.seat-empty { margin-top: 12px; font-size: 14px; color: var(--ink-muted); }
+.seat-chips:not(:empty) + .seat-empty { display: none; }
+.seat-limit { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--error-text); }
+.seat-limit:empty { margin: 0; }
+.booking-totals { margin: 14px 0 0; }
+.booking-totals div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.booking-totals dt { color: var(--ink-muted); }
+.booking-totals dd { margin: 0; font-weight: 700; }
+.booking-totals .booking-total dd { font-size: 24px; font-weight: 800; }
+@media (max-width: 899px) {
+  .booking, .booking-single { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .booking-panel { position: static; max-height: none; overflow: visible; padding: 20px 16px; }
+}
+@media (max-width: 599px) {
+  .seat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* Rezervasyon onayı: ortada tek bir bilet. */
+.confirm { width: min(520px, 100%); margin-inline: auto; }
+.confirm-head { text-align: center; }
+.ticket { margin: 24px 0 20px; overflow-wrap: anywhere; border: 1px solid var(--line-strong); border-radius: 16px; }
+.ticket-part { padding: 20px 24px; }
+.ticket-part + .ticket-part { border-top: 2px dashed var(--line-strong); }
+.ticket h2 { margin-bottom: 6px; font-size: 22px; }
+.ticket-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.ticket-row[hidden] { display: none; }
+.ticket-row + .ticket-label { margin-top: 10px; }
+.ticket-label { font-size: 13px; color: var(--ink-muted); }
+.ticket-seats { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.ticket-seats li { min-width: 40px; padding: 4px 10px; font-weight: 700; text-align: center; border: 1px solid var(--ink); border-radius: var(--radius-control); }
+.ticket-end { margin-left: auto; text-align: right; }
+.ticket-value { margin-top: 4px; font-size: 22px; font-weight: 800; }
+.ticket-clock { font-size: 28px; font-weight: 800; }
+.confirm-number { margin-top: 14px; overflow-wrap: anywhere; font-size: 12px; text-align: center; color: var(--ink-muted); }
+
+/* Yönetim: etkinlik tablosu ve formu */
+.admin-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-table { width: 100%; margin-top: 24px; border-collapse: collapse; overflow-wrap: anywhere; }
+.admin-table th, .admin-table td { padding: 16px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.admin-table thead th { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.admin-title { display: block; }
+.admin-table .card-line { display: block; font-weight: 400; }
+.admin-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.admin-actions .button { min-height: 44px; padding: 0 16px; }
+.admin-actions .cancel-confirm { text-align: left; }
+.admin-actions .cancel-confirm form { max-width: 260px; }
+.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+@media (max-width: 899px) {
+  /* Dar ekranda her etkinlik alt alta dizilir; sütun adı hücrenin üstünde yazılır. */
+  .admin-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-table, .admin-table tbody, .admin-table tr, .admin-table th, .admin-table td { display: block; }
+  .admin-table tr { padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .admin-table th, .admin-table td { padding: 4px 0; border: 0; }
+  .admin-table td::before { display: block; content: attr(data-label); font-size: 12px; color: var(--ink-muted); }
+}
+@media (max-width: 599px) {
+  .form-row { grid-template-columns: minmax(0, 1fr); }
+  .form-actions .button { flex: 1; }
+}
+
 /* 11. Alt bilgi */
 .site-footer { padding: 40px 0; font-size: 14px; color: var(--ink-muted); background: var(--soft); border-top: 1px solid var(--line); }
 .footer-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; }
@@ -291,7 +386,8 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
   .search-icon { display: none; }
   .site-search { padding-left: 12px; }
   .site-search-city { flex-basis: 108px; width: 108px; font-size: 14px; }
-  .category-tiles a { width: calc(33.333vw - 18px); min-width: 96px; }
+  .category-tiles ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .category-tiles a { width: auto; }
   .event-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
   .poster-date { top: 8px; left: 8px; font-size: 11px; }
   .filter-fields, .filter-bar-category .filter-fields { grid-template-columns: minmax(0, 1fr); }
@@ -307,6 +403,7 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
   .cancel-confirm { text-align: left; }
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
   .form-card { padding: 20px 16px; }
+  .ticket-part { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .event-link .poster { transition: none; }

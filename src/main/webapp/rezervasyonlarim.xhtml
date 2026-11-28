@@ -55,7 +55,7 @@
                     <p class="card-line"><h:outputText value="#{bookedEvent.venue}"/></p>
                   </ui:fragment>
                 </div>
-                <p class="status status-#{reservation.status}">#{myReservationsView.statusLabel(reservation.status)}</p>
+                <p class="status status-#{reservation.status}">#{myReservationsView.statusLabelFor(reservation)}</p>
               </div>
 
               <dl class="reservation-facts num">
@@ -64,7 +64,7 @@
                 <div><dt>Toplam</dt><dd>#{catalogView.formatPrice(reservation.totalPrice)}</dd></div>
                 <div><dt>Oluşturulma</dt><dd>#{catalogView.formatDate(reservation.createdAt)}</dd></div>
                 <ui:fragment rendered="#{reservation.status eq 'ACTIVE' and not empty reservation.expiresAt}">
-                  <div><dt>Son ödeme zamanı</dt><dd>#{catalogView.formatDate(reservation.expiresAt)}</dd></div>
+                  <div><dt>#{reservation.totalPrice.signum() == 0 ? 'Son onay zamanı' : 'Son ödeme zamanı'}</dt><dd>#{catalogView.formatDate(reservation.expiresAt)}</dd></div>
                 </ui:fragment>
               </dl>
 

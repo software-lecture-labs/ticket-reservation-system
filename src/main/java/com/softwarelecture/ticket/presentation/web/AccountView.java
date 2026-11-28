@@ -109,6 +109,12 @@ public class AccountView {
         }
     }
 
+    /** Yalnız menü görünürlüğü içindir; yönetim sayfaları erişimi ayrıca denetler. */
+    public boolean isAdmin() {
+        RegisteredUser user = getUser();
+        return user != null && "ADMIN".equals(user.role());
+    }
+
     public String getInitial() {
         RegisteredUser user = getUser();
         return user == null ? null : user.email().substring(0, 1).toUpperCase(Locale.forLanguageTag("tr-TR"));
