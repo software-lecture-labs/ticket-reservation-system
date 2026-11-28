@@ -62,6 +62,19 @@ public class JpaEventRepository implements EventRepository {
         return prepared(query, texts).getSingleResult();
     }
 
+    @Override
+    public List<Event> findInactive(int offset, int size) {
+        return entityManager.createQuery(
+                        "SELECT e FROM Event e WHERE e.active = false ORDER BY e.startsAt DESC, e.id DESC", Event.class)
+                .setFirstResult(offset).setMaxResults(size).getResultList();
+    }
+
+    @Override
+    public long countInactive() {
+        return entityManager.createQuery("SELECT COUNT(e) FROM Event e WHERE e.active = false", Long.class)
+                .getSingleResult();
+    }
+
     private <T> TypedQuery<T> prepared(CriteriaQuery<T> query, Map<ParameterExpression<String>, String> texts) {
         TypedQuery<T> typed = entityManager.createQuery(query);
         for (Map.Entry<ParameterExpression<String>, String> text : texts.entrySet()) {

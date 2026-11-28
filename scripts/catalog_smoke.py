@@ -80,17 +80,25 @@ def check_catalog(base, user, admin, sql, expect):
             deleted = False
         expect(not deleted, "database refuses to delete an event that has reservations")
 
+        def inactive_ids():
+            return [item["id"] for item in api(admin, "/api/events/inactive")[1]]
+
+        expect(anonymous.api("/api/events/inactive")[0] == 401, "anonymous cannot list inactive events")
+        expect(api(user, "/api/events/inactive")[0] == 403, "USER cannot list inactive events")
+        expect(event_id not in inactive_ids(), "active event is not in the inactive list")
         expect(api(user, path + "/deactivate", None, "POST")[0] == 403, "USER cannot deactivate events")
         status, body = api(admin, path + "/deactivate", None, "POST")
         expect(status == 200 and body["active"] is False, "admin deactivates the event")
         expect(all(item["id"] != event_id for item in anonymous.api("/api/events")[1])
                and anonymous.api(path)[0] == 404, "inactive event disappears from the public catalog")
+        expect(event_id in inactive_ids(), "admin finds the deactivated event in the inactive list")
         status, _ = api(user, "/api/reservations", {"eventId": event_id, "customerName": "Katalog",
                         "customerEmail": "katalog@example.com", "quantity": 1}, "POST")
         expect(status == 409, "inactive event accepts no new reservations")
         expect(api(user, "/api/reservations/" + held["id"])[0] == 200, "existing reservation history is preserved")
         expect(api(admin, path + "/activate", None, "POST")[1]["active"] is True
                and anonymous.api(path)[0] == 200, "admin reactivates the event")
+        expect(event_id not in inactive_ids(), "reactivated event leaves the inactive list")
     finally:
         sql(f"DELETE FROM reservations WHERE event_id={event_id}; DELETE FROM events WHERE id={event_id}")
 

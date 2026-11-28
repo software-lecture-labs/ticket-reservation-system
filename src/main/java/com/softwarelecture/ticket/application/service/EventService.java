@@ -49,18 +49,29 @@ public class EventService {
     public EventPage search(EventSearch search) {
         int size = search.size();
         int page = search.page();
-        if (page < 0 || size < 1 || size > EventSearch.MAX_SIZE || page > Integer.MAX_VALUE / size) {
-            throw new DomainException(DomainException.Kind.VALIDATION,
-                    "Sayfa sıfır veya büyük; boyut 1 ile " + EventSearch.MAX_SIZE + " arasında olmalı.");
-        }
+        requireValidPage(page, size);
         EventCriteria criteria = new EventCriteria(clock.instant(), search.from(), search.to(), search.city(),
                 search.categoryId(), search.title());
         return new EventPage(events.search(criteria, page * size, size), page, size, events.count(criteria));
     }
 
+    /** Yönetim listesi: katalogda görünmeyen pasif etkinlikler. Rol denetimi sunum katmanındadır. */
+    public EventPage listInactive(int page, int size) {
+        requireValidPage(page, size);
+        return new EventPage(events.findInactive(page * size, size), page, size, events.countInactive());
+    }
+
     /** Herkese açık okuma: pasif etkinlik katalogda görünmez. */
     public Event find(Long id) {
         return events.findById(id).filter(Event::isActive).orElseThrow(EventService::notFound);
+    }
+
+    /**
+     * Pasif olanlar dahil okuma. Kullanıcıya kendi geçmiş rezervasyonunun etkinliğini gösteren sunucu içi
+     * çağrılar içindir; herkese açık katalog ve REST detayı {@link #find(Long)} kullanır.
+     */
+    public Event findIncludingInactive(Long id) {
+        return events.findById(id).orElseThrow(EventService::notFound);
     }
 
     public Event create(SaveEvent command) {
@@ -93,6 +104,13 @@ public class EventService {
         Event event = lock(id);
         event.activate();
         return event;
+    }
+
+    private static void requireValidPage(int page, int size) {
+        if (page < 0 || size < 1 || size > EventSearch.MAX_SIZE || page > Integer.MAX_VALUE / size) {
+            throw new DomainException(DomainException.Kind.VALIDATION,
+                    "Sayfa sıfır veya büyük; boyut 1 ile " + EventSearch.MAX_SIZE + " arasında olmalı.");
+        }
     }
 
     private Event lock(Long id) {

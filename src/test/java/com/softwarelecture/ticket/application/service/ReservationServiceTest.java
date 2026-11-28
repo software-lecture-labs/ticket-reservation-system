@@ -321,6 +321,16 @@ class ReservationServiceTest {
         public long count(EventCriteria criteria) {
             return findUpcoming(criteria.now()).size();
         }
+
+        @Override
+        public List<Event> findInactive(int offset, int size) {
+            return List.of();
+        }
+
+        @Override
+        public long countInactive() {
+            return 0;
+        }
     }
 
     private static class MemoryReservations implements ReservationRepository {
