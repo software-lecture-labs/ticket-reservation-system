@@ -332,6 +332,7 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .admin-table { width: 100%; margin-top: 24px; border-collapse: collapse; overflow-wrap: anywhere; }
 .admin-table th, .admin-table td { padding: 16px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .admin-table thead th { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.admin-inactive { margin-top: 48px; }
 .admin-title { display: block; }
 .admin-table .card-line { display: block; font-weight: 400; }
 .admin-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
