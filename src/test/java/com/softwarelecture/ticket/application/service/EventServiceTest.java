@@ -174,6 +174,38 @@ class EventServiceTest {
     }
 
     @Test
+    void inactiveListHoldsOnlyDeactivatedEventsUntilTheyAreReactivated() {
+        Event kept = service.create(valid());
+        Event removed = service.create(command(1L, 1L, START.plusSeconds(60), 10, "10"));
+        service.deactivate(removed.getId());
+
+        EventPage inactive = service.listInactive(0, 10);
+        assertEquals(List.of(removed), inactive.items());
+        assertEquals(1, inactive.totalElements());
+        assertEquals(List.of(kept), service.listUpcoming());
+
+        service.activate(removed.getId());
+        assertEquals(0, service.listInactive(0, 10).totalElements());
+    }
+
+    @Test
+    void historyLookupReturnsDeactivatedEventsButStillReportsMissingOnes() {
+        Event event = service.create(valid());
+        service.deactivate(event.getId());
+
+        assertEquals(event, service.findIncludingInactive(event.getId()));
+        assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.findIncludingInactive(404L)));
+    }
+
+    @Test
+    void inactiveListRejectsInvalidPaging() {
+        for (int[] paging : new int[][] {{-1, 10}, {0, 0}, {0, EventSearch.MAX_SIZE + 1}, {Integer.MAX_VALUE, 2}}) {
+            assertEquals(DomainException.Kind.VALIDATION,
+                    kindOf(() -> service.listInactive(paging[0], paging[1])));
+        }
+    }
+
+    @Test
     void searchRejectsReversedDateRange() {
         EventSearch search = new EventSearch(START, NOW, null, null, null, 0, 10);
         assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.search(search)));
@@ -217,6 +249,17 @@ class EventServiceTest {
         @Override
         public long count(EventCriteria criteria) {
             return findUpcoming(criteria.now()).size();
+        }
+
+        @Override
+        public List<Event> findInactive(int offset, int size) {
+            return values.values().stream().filter(event -> !event.isActive())
+                    .sorted(Comparator.comparing(Event::getStartsAt).reversed()).skip(offset).limit(size).toList();
+        }
+
+        @Override
+        public long countInactive() {
+            return values.values().stream().filter(event -> !event.isActive()).count();
         }
 
         @Override

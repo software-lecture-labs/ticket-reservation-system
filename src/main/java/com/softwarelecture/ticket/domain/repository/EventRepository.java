@@ -14,4 +14,7 @@ public interface EventRepository {
     /** Ölçütlere uyan etkinlikler; sıralama sabittir (başlangıç zamanı, sonra id). */
     List<Event> search(EventCriteria criteria, int offset, int size);
     long count(EventCriteria criteria);
+    /** Tarihi geçmiş olanlar dahil pasif etkinlikler; başlangıç zamanı en ileride olan önce, sonra id. */
+    List<Event> findInactive(int offset, int size);
+    long countInactive();
 }

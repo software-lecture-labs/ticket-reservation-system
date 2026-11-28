@@ -165,6 +165,22 @@ class JpaEventRepositorySearchTest {
     }
 
     @Test
+    void listsOnlyInactiveEventsIncludingPastOnesNewestFirst() throws ReflectiveOperationException {
+        entityManager.getTransaction().begin();
+        Event past = persist(Event.create("Eski Gosteri", "Salon A", Instant.parse("2020-01-01T18:00:00Z"),
+                10, BigDecimal.TEN));
+        past.deactivate();
+        entityManager.getTransaction().commit();
+        entityManager.clear();
+
+        assertEquals(List.of("Pasif Gosteri", "Eski Gosteri"),
+                repository.findInactive(0, 10).stream().map(Event::getTitle).toList());
+        assertEquals(List.of("Eski Gosteri"),
+                repository.findInactive(1, 1).stream().map(Event::getTitle).toList());
+        assertEquals(2, repository.countInactive());
+    }
+
+    @Test
     void findsEventsById() {
         Event stored = repository.search(criteria(null, null, null, null, HAMLET), 0, 1).get(0);
 
