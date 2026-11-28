@@ -137,7 +137,8 @@ Sağlayıcı çağrısı veritabanı transaction'ının dışındadır; JTA hari
 - Her yeni işlem niyeti için bir anahtar üret ve aynı rezervasyon ya da ödeme için yeniden gönderimlerde bu anahtarı aynen kullan. Aynı kullanıcı, aynı kaynak ve aynı anahtar kaydedilmiş sonucu tekrar okur.
 - Ağ hatası, `500`, `PENDING` veya `UNKNOWN` sonrasında yeni anahtar üretip işlemi yeniden başlatma. Tekrar istekte aynı anahtarı kullan. `COMPENSATION_REQUIRED` durumunu ayrı bir durum olarak göster.
 - İşlem tamamlanmasını `completed` üzerinden belirle. Checkout’ta bilet ancak alan mevcutsa gösterilmeli. İadede `PROVIDER_APPROVED` için yerel tamamlama bekleniyor durumu gösterilmeli.
-- Bir rezervasyonun ödeme veya bilet bilgisini anahtar olmadan okuyan bir uç henüz yok; `paymentId` checkout yanıtından saklanmalı.
+- Bir rezervasyonun ödeme veya bilet bilgisini anahtar olmadan okuyan bir REST ucu yok; REST istemcisi `paymentId` değerini checkout yanıtından saklamalı.
+- Faces sayfaları aynı bilgiyi `PaymentOverviewService.find(userId, reservationId)` ile okur. Yalnız rezervasyon sahibine `paymentId`, ödeme durumu, geçerli bilet, iade durumu ve reddedilen girişim sayıları döner. İade, rezervasyon `REFUND_PENDING` olduktan sonra `RefundService.refund` ile ayrıca istenir.
 
 ## Mevcut veritabanını yükseltme
 
