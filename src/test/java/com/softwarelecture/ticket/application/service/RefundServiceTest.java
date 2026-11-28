@@ -1,13 +1,18 @@
 package com.softwarelecture.ticket.application.service;
 
 import com.softwarelecture.ticket.application.dto.RefundResult;
+import com.softwarelecture.ticket.application.port.ReservationCheckout;
 import com.softwarelecture.ticket.domain.exception.DomainException;
 import com.softwarelecture.ticket.domain.model.Payment;
 import com.softwarelecture.ticket.domain.model.Refund;
 import com.softwarelecture.ticket.domain.model.RefundStatus;
+import com.softwarelecture.ticket.domain.model.Reservation;
+import com.softwarelecture.ticket.domain.model.Ticket;
 import com.softwarelecture.ticket.domain.port.PaymentGateway;
 import com.softwarelecture.ticket.domain.repository.PaymentRepository;
 import com.softwarelecture.ticket.domain.repository.RefundRepository;
+import com.softwarelecture.ticket.domain.repository.ReservationRepository;
+import com.softwarelecture.ticket.domain.repository.TicketRepository;
 import com.softwarelecture.ticket.infrastructure.payment.FakePaymentGateway;
 import jakarta.persistence.PersistenceException;
 import java.lang.reflect.InvocationHandler;
@@ -47,13 +52,32 @@ class RefundServiceTest {
         RefundResult replay = scenario.request();
 
         assertTrue(initial.newAttempt());
-        assertEquals(RefundStatus.PROVIDER_APPROVED, initial.status());
+        assertEquals(RefundStatus.COMPLETED, initial.status());
         assertEquals(Optional.of("fake-refund-" + initial.refundId()), initial.providerReference());
         assertEquals(initial.providerReference(), Optional.of(scenario.stored.getProviderReference()));
         assertEquals(initial.refundId(), replay.refundId());
         assertEquals(initial.providerReference(), replay.providerReference());
+        assertEquals(RefundStatus.COMPLETED, replay.status());
         assertFalse(replay.newAttempt());
         assertEquals(1, scenario.providerCalls);
+        assertEquals(1, scenario.completions);
+        assertFalse(scenario.ticket.isValid());
+    }
+
+    @Test
+    void keepsProviderApprovalWhenLocalCompletionFailsAndFinishesOnReplay() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+        scenario.completionFailure = new PersistenceException("Seat release failed");
+
+        RefundResult initial = scenario.request();
+        assertEquals(RefundStatus.PROVIDER_APPROVED, initial.status());
+        assertTrue(scenario.ticket.isValid());
+
+        scenario.completionFailure = null;
+        assertEquals(RefundStatus.COMPLETED, scenario.request().status());
+        assertFalse(scenario.ticket.isValid());
+        assertEquals(1, scenario.providerCalls);
+        assertEquals(2, scenario.completions);
     }
 
     @Test
@@ -65,9 +89,10 @@ class RefundServiceTest {
         assertEquals(Refund.Type.COMPENSATION, scenario.stored.getType());
         assertEquals(initial.refundId(), scenario.providerOperationId);
         assertEquals(initial.refundId(), replay.refundId());
-        assertEquals(RefundStatus.PROVIDER_APPROVED, replay.status());
+        assertEquals(RefundStatus.COMPLETED, replay.status());
         assertFalse(replay.newAttempt());
         assertEquals(1, scenario.providerCalls);
+        assertEquals(0, scenario.completions);
     }
 
     @Test
@@ -153,7 +178,8 @@ class RefundServiceTest {
         scenario.stored = scenario.existingRefund(status);
 
         RefundResult replay = scenario.request();
-        assertEquals(status, replay.status());
+        // Sağlayıcı onayı bekleyen yerel tamamlamayı tekrar istek bitirir.
+        assertEquals(status == RefundStatus.PROVIDER_APPROVED ? RefundStatus.COMPLETED : status, replay.status());
         assertEquals(scenario.stored.getId(), replay.refundId());
         assertFalse(replay.newAttempt());
         assertEquals(0, scenario.providerCalls);
@@ -246,6 +272,9 @@ class RefundServiceTest {
         private UUID providerOperationId;
         private int providerCalls;
         private int keyReads;
+        private PersistenceException completionFailure;
+        private Ticket ticket;
+        private int completions;
 
         private Scenario(boolean compensation, PaymentGateway.Outcome outcome) {
             this.compensation = compensation;
@@ -253,7 +282,29 @@ class RefundServiceTest {
                 payment.requireCompensation(CHARGE_REFERENCE, NOW);
             } else {
                 payment.approve(CHARGE_REFERENCE, NOW);
+                ticket = Ticket.issue(payment, NOW);
             }
+            Reservation reservation = Reservation.create(OWNER, 1L, "Ada", "ada@example.com", 1, AMOUNT, NOW);
+            reservation.confirmPayment(CHARGE_REFERENCE, AMOUNT, NOW);
+            reservation.cancel(NOW);
+            ReservationRepository reservations = stub(ReservationRepository.class, (proxy, method, args) -> {
+                assertEquals("findOwned", method.getName());
+                return Optional.of(reservation);
+            });
+            ReservationCheckout reservationCheckout = stub(ReservationCheckout.class, (proxy, method, args) -> {
+                assertEquals("completeRefund", method.getName());
+                assertEquals(RESERVATION, args[0]);
+                assertEquals(CHARGE_REFERENCE, args[1]);
+                completions++;
+                if (completionFailure != null) {
+                    throw completionFailure;
+                }
+                return reservation;
+            });
+            TicketRepository tickets = stub(TicketRepository.class, (proxy, method, args) -> {
+                assertEquals("findByPaymentId", method.getName());
+                return Optional.ofNullable(ticket);
+            });
             PaymentRepository payments = stub(PaymentRepository.class, (proxy, method, args) -> switch (method.getName()) {
                 case "findById", "findByIdForUpdate" -> Optional.of(payment).filter(p -> p.getId().equals(args[0]));
                 default -> throw new UnsupportedOperationException(method.getName());
@@ -297,7 +348,8 @@ class RefundServiceTest {
                     return missingProviderResponse ? null : super.refund(operationId, paymentReference, amount);
                 }
             };
-            RefundTransactions transactions = new RefundTransactions(payments, refunds, Clock.fixed(NOW, ZoneOffset.UTC));
+            RefundTransactions transactions = new RefundTransactions(payments, refunds,
+                    Clock.fixed(NOW, ZoneOffset.UTC), reservations, reservationCheckout, tickets);
             service = new RefundService(transactions, payments, refunds, gateway);
         }
 

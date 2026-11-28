@@ -119,7 +119,8 @@ public class Refund {
     }
 
     private static void validateInputs(Payment payment, String idempotencyKey, Instant createdAt) {
-        if (payment == null || payment.getId() == null || payment.getAmount() == null || payment.getAmount().signum() <= 0
+        // Ücretsiz biletin iadesi de aynı akıştan geçer; tutar sıfır olabilir.
+        if (payment == null || payment.getId() == null || payment.getAmount() == null || payment.getAmount().signum() < 0
                 || idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 255 || createdAt == null) {
             throw new DomainException(DomainException.Kind.VALIDATION, "İade bilgileri geçersiz.");
         }

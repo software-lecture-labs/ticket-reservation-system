@@ -65,9 +65,8 @@ class RefundTest {
     }
 
     @Test
-    void rejectsNonPositiveOrMissingPaymentAmount() {
-        assertEquals(DomainException.Kind.VALIDATION, assertThrows(DomainException.class,
-                () -> Refund.request(approvedPayment(BigDecimal.ZERO), OWNER, KEY, NOW)).getKind());
+    void acceptsAFreeTicketRefundButRejectsAMissingPayment() {
+        assertEquals(0, Refund.request(approvedPayment(BigDecimal.ZERO), OWNER, KEY, NOW).getAmount().signum());
         assertEquals(DomainException.Kind.VALIDATION,
                 assertThrows(DomainException.class, () -> Refund.request(null, OWNER, KEY, NOW)).getKind());
     }
