@@ -352,6 +352,12 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
   .form-actions .button { flex: 1; }
 }
 
+/* Ödeme ve bilet düzeni önizlemesi. Pasif düğme renkle birlikte kesik kenarlıkla da ayrılır. */
+.button:disabled, .button:disabled:hover { color: var(--ink-muted); background: var(--soft); border: 1px dashed var(--field-line); cursor: not-allowed; }
+.confirm > .alert { margin-bottom: 20px; }
+.preview-next { margin-top: 16px; text-align: center; }
+.preview-next a { display: inline-block; padding: 10px 4px; }
+
 /* 11. Alt bilgi */
 .site-footer { padding: 40px 0; font-size: 14px; color: var(--ink-muted); background: var(--soft); border-top: 1px solid var(--line); }
 .footer-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; }
