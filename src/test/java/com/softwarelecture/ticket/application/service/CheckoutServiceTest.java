@@ -1,9 +1,11 @@
 package com.softwarelecture.ticket.application.service;
 
 import com.softwarelecture.ticket.application.dto.CheckoutResult;
+import com.softwarelecture.ticket.application.dto.RefundResult;
 import com.softwarelecture.ticket.domain.exception.DomainException;
 import com.softwarelecture.ticket.domain.model.Payment;
 import com.softwarelecture.ticket.domain.model.PaymentStatus;
+import com.softwarelecture.ticket.domain.model.RefundStatus;
 import com.softwarelecture.ticket.domain.port.PaymentGateway;
 import com.softwarelecture.ticket.domain.repository.PaymentRepository;
 import jakarta.persistence.PersistenceException;
@@ -84,33 +86,77 @@ class CheckoutServiceTest {
 
         assertEquals(scenario.existing, scenario.checkout());
         assertEquals(0, scenario.charges);
+        assertEquals(status == PaymentStatus.COMPENSATION_REQUIRED ? 1 : 0, scenario.compensations);
     }
 
     @Test
-    void preservesProviderApprovalAsUncompletedCheckout() {
-        var approval = new PaymentGateway.Result(PaymentGateway.Outcome.APPROVED, "provider-reference");
-        Scenario scenario = new Scenario(approval);
+    void completedCheckoutIsNotCompensated() {
+        Scenario scenario = new Scenario(approval());
+        scenario.statusAfterApproval = PaymentStatus.APPROVED;
+
+        assertEquals(PaymentStatus.APPROVED, scenario.checkout().status());
+        assertEquals(0, scenario.compensations);
+        assertEquals(1, scenario.charges);
+    }
+
+    @Test
+    void chargeThatCannotBeSettledRequestsCompensationOnEveryReplayWithoutRecharging() {
+        Scenario scenario = new Scenario(approval());
 
         CheckoutResult result = scenario.checkout();
-        assertEquals(approval, scenario.recorded);
+        assertEquals(approval(), scenario.recorded);
         assertEquals(PaymentStatus.COMPENSATION_REQUIRED, result.status());
         assertTrue(result.ticket().isEmpty());
         assertEquals(PaymentStatus.COMPENSATION_REQUIRED, scenario.checkout().status());
+        assertEquals(2, scenario.compensations);
+        assertEquals(1, scenario.charges);
+    }
+
+    @Test
+    void failedCompensationStillReportsThePaymentState() {
+        Scenario scenario = new Scenario(approval());
+        scenario.compensationFailure = new PersistenceException("Compensation failed");
+
+        assertEquals(PaymentStatus.COMPENSATION_REQUIRED, scenario.checkout().status());
+        assertEquals(1, scenario.compensations);
+    }
+
+    @Test
+    void writeFailureAfterApprovalFallsBackToCompensation() {
+        Scenario scenario = new Scenario(approval());
+        scenario.writeFailure = new PersistenceException("Result write failed");
+
+        assertEquals(PaymentStatus.COMPENSATION_REQUIRED, scenario.checkout().status());
+        assertEquals(1, scenario.compensations);
         assertEquals(1, scenario.charges);
     }
 
     @Test
     void resultWriteFailurePropagatesAndPendingReplayDoesNotRecharge() {
-        var approval = new PaymentGateway.Result(PaymentGateway.Outcome.APPROVED, "provider-reference");
-        Scenario scenario = new Scenario(approval);
+        Scenario scenario = new Scenario(approval());
         scenario.writeFailure = new PersistenceException("Result write failed");
+        scenario.fallbackFailure = new PersistenceException("Database unavailable");
 
         assertSame(scenario.writeFailure, assertThrows(PersistenceException.class, scenario::checkout));
-        assertEquals(approval, scenario.recorded);
+        assertEquals(approval(), scenario.recorded);
         CheckoutResult replay = scenario.checkout();
         assertEquals(PaymentStatus.PENDING, replay.status());
         assertTrue(replay.ticket().isEmpty());
         assertEquals(1, scenario.charges);
+        assertEquals(0, scenario.compensations);
+    }
+
+    @Test
+    void writeFailureAfterADeclineDoesNotCompensate() {
+        Scenario scenario = new Scenario(new PaymentGateway.Result(PaymentGateway.Outcome.DECLINED, null));
+        scenario.writeFailure = new PersistenceException("Result write failed");
+
+        assertSame(scenario.writeFailure, assertThrows(PersistenceException.class, scenario::checkout));
+        assertEquals(0, scenario.compensations);
+    }
+
+    private static PaymentGateway.Result approval() {
+        return new PaymentGateway.Result(PaymentGateway.Outcome.APPROVED, "provider-reference");
     }
 
     @Test
@@ -199,18 +245,36 @@ class CheckoutServiceTest {
         private final Result providerResult;
         private PersistenceException beginFailure;
         private PersistenceException writeFailure;
+        private PersistenceException fallbackFailure;
+        private PersistenceException compensationFailure;
+        private PaymentStatus statusAfterApproval = PaymentStatus.COMPENSATION_REQUIRED;
         private RuntimeException providerFailure;
         private CheckoutResult existing;
         private Result recorded;
         private int charges;
         private int recoveryReads;
+        private int compensations;
 
         private Scenario(Result providerResult) {
             this.providerResult = providerResult;
         }
 
         private CheckoutResult checkout() {
-            return new CheckoutService(transactions(), this, this).checkout(OWNER, RESERVATION, KEY);
+            return new CheckoutService(transactions(), this, this, refunds()).checkout(OWNER, RESERVATION, KEY);
+        }
+
+        private RefundService refunds() {
+            return new RefundService() {
+                @Override
+                public RefundResult compensate(UUID paymentId) {
+                    assertEquals(payment.getId(), paymentId);
+                    compensations++;
+                    if (compensationFailure != null) {
+                        throw compensationFailure;
+                    }
+                    return new RefundResult(UUID.randomUUID(), RefundStatus.COMPLETED, true, Optional.empty());
+                }
+            };
         }
 
         private CheckoutTransactions transactions() {
@@ -241,12 +305,23 @@ class CheckoutServiceTest {
                         throw writeFailure;
                     }
                     PaymentStatus status = switch (response.outcome()) {
-                        case APPROVED -> PaymentStatus.COMPENSATION_REQUIRED;
+                        case APPROVED -> statusAfterApproval;
                         case DECLINED -> PaymentStatus.DECLINED;
                         case UNAVAILABLE -> PaymentStatus.UNKNOWN;
                     };
                     existing = result(status, false);
                     return result(status, true);
+                }
+
+                @Override
+                public CheckoutResult requireCompensation(UUID paymentId, String providerReference) {
+                    assertEquals(payment.getId(), paymentId);
+                    assertEquals("provider-reference", providerReference);
+                    if (fallbackFailure != null) {
+                        throw fallbackFailure;
+                    }
+                    existing = result(PaymentStatus.COMPENSATION_REQUIRED, false);
+                    return result(PaymentStatus.COMPENSATION_REQUIRED, true);
                 }
             };
         }

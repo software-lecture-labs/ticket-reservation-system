@@ -13,29 +13,47 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.postgresql.util.PSQLException;
 
 @ApplicationScoped
 @Transactional(Transactional.TxType.NOT_SUPPORTED)
 public class CheckoutService {
     private static final String BLOCKING_ATTEMPT_INDEX = "payments_one_blocking_attempt_per_reservation";
+    private static final Logger LOGGER = Logger.getLogger(CheckoutService.class.getName());
 
     private CheckoutTransactions transactions;
     private PaymentRepository payments;
     private PaymentGateway gateway;
+    private RefundService refunds;
 
     protected CheckoutService() {
         // CDI proxy constructor.
     }
 
     @Inject
-    public CheckoutService(CheckoutTransactions transactions, PaymentRepository payments, PaymentGateway gateway) {
+    public CheckoutService(CheckoutTransactions transactions, PaymentRepository payments, PaymentGateway gateway,
+                           RefundService refunds) {
         this.transactions = transactions;
         this.payments = payments;
         this.gateway = gateway;
+        this.refunds = refunds;
     }
 
+    /**
+     * Aynı anahtarla tekrar çağrı sağlayıcıdan ikinci tahsilat istemez. Tahsil edilip tamamlanamayan
+     * ödeme için telafi iadesi burada başlatılır.
+     */
     public CheckoutResult checkout(UUID userId, UUID reservationId, String idempotencyKey) {
+        CheckoutResult result = attemptCheckout(userId, reservationId, idempotencyKey);
+        if (result.status() == PaymentStatus.COMPENSATION_REQUIRED) {
+            compensate(result.paymentId());
+        }
+        return result;
+    }
+
+    private CheckoutResult attemptCheckout(UUID userId, UUID reservationId, String idempotencyKey) {
         CheckoutResult attempt;
         try {
             attempt = transactions.begin(userId, reservationId, idempotencyKey);
@@ -60,7 +78,34 @@ public class CheckoutService {
         if (payment.getStatus() != PaymentStatus.PENDING) {
             throw new DomainException(DomainException.Kind.CONFLICT, "Ödeme girişimi artık beklemede değil.");
         }
-        return transactions.recordProviderResult(payment.getId(), charge(payment));
+        return record(payment.getId(), charge(payment));
+    }
+
+    private CheckoutResult record(UUID paymentId, Result result) {
+        try {
+            return transactions.recordProviderResult(paymentId, result);
+        } catch (RuntimeException failure) {
+            if (result.outcome() != Outcome.APPROVED) {
+                throw failure;
+            }
+            // Para tahsil edildi ama onay yazılamadı: ayrı bir transaction ile telafiye alınır.
+            LOGGER.log(Level.WARNING, "Checkout could not be completed, payment=" + paymentId, failure);
+            try {
+                return transactions.requireCompensation(paymentId, result.reference());
+            } catch (RuntimeException fallbackFailure) {
+                failure.addSuppressed(fallbackFailure);
+                throw failure;
+            }
+        }
+    }
+
+    /** Telafi başlatılamazsa ödeme durumu korunur; aynı anahtarla sonraki istek yeniden dener. */
+    private void compensate(UUID paymentId) {
+        try {
+            refunds.compensate(paymentId);
+        } catch (RuntimeException failure) {
+            LOGGER.log(Level.WARNING, "Compensation refund failed, payment=" + paymentId, failure);
+        }
     }
 
     private Result charge(Payment payment) {
