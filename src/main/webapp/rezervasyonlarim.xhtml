@@ -45,14 +45,21 @@
               <div class="reservation-head">
                 <div class="reservation-event">
                   <h2>
-                    <h:link outcome="/etkinlik" value="#{bookedEvent.title}" rendered="#{not empty bookedEvent}">
+                    <h:link outcome="/etkinlik" value="#{bookedEvent.title}"
+                            rendered="#{not empty bookedEvent and bookedEvent.active}">
                       <f:param name="id" value="#{reservation.eventId}"/>
                     </h:link>
-                    <h:outputText value="Etkinlik yayında değil" rendered="#{empty bookedEvent}"/>
+                    <!-- Pasif etkinliğin detay sayfası açılmaz; ad bağlantısız gösterilir. -->
+                    <h:outputText value="#{bookedEvent.title}"
+                                  rendered="#{not empty bookedEvent and not bookedEvent.active}"/>
+                    <h:outputText value="Etkinlik bulunamadı" rendered="#{empty bookedEvent}"/>
                   </h2>
                   <ui:fragment rendered="#{not empty bookedEvent}">
                     <p class="card-line num">#{catalogView.formatDate(bookedEvent.startsAt)}</p>
                     <p class="card-line"><h:outputText value="#{bookedEvent.venue}"/></p>
+                  </ui:fragment>
+                  <ui:fragment rendered="#{not empty bookedEvent and not bookedEvent.active}">
+                    <p class="card-line">Etkinlik yayında değil</p>
                   </ui:fragment>
                 </div>
                 <p class="status status-#{reservation.status}">#{myReservationsView.statusLabelFor(reservation)}</p>

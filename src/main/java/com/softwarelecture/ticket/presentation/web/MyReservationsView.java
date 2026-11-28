@@ -90,11 +90,11 @@ public class MyReservationsView {
         return new DomainException(DomainException.Kind.VALIDATION, "Geçerli bir rezervasyon numarası gerekli.");
     }
 
-    /** Yayından kalkmış veya bulunamayan etkinlik için null. */
+    /** Yayından kalkmış etkinlik de döner; kullanıcı kendi rezervasyonunda görür. Bulunamazsa null. */
     public Event event(Long id) {
         return eventCache.computeIfAbsent(id, key -> {
             try {
-                return events.find(key);
+                return events.findIncludingInactive(key);
             } catch (DomainException exception) {
                 return null;
             }
