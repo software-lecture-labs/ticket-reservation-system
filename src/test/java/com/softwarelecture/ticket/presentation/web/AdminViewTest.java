@@ -57,4 +57,17 @@ class AdminViewTest {
         view.setPage("2");
         assertEquals(2, view.getPageNumber());
     }
+
+    @Test
+    void inactiveListIsPagedIndependentlyOfTheActiveList() {
+        AdminEventsView view = new AdminEventsView();
+        view.setPage("2");
+        for (String value : new String[] {null, "abc", "0", "-3", String.valueOf(Integer.MAX_VALUE)}) {
+            view.setInactivePage(value);
+            assertEquals(1, view.getInactivePageNumber());
+        }
+        view.setInactivePage("3");
+        assertEquals(3, view.getInactivePageNumber());
+        assertEquals(2, view.getPageNumber());
+    }
 }

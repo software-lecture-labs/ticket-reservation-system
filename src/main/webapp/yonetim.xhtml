@@ -8,6 +8,7 @@
     <f:metadata>
       <f:viewParam name="page" value="#{adminEventsView.page}"/>
       <f:viewParam name="removed" value="#{adminEventsView.removed}"/>
+      <f:viewParam name="inactivePage" value="#{adminEventsView.inactivePage}"/>
       <!-- Sunucu tarafı erişim denetimi: yalnız yönetici. -->
       <f:viewAction action="#{adminAccess.openPage}"/>
     </f:metadata>
@@ -25,7 +26,7 @@
       <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
 
       <h:panelGroup rendered="#{not empty adminEventsView.removedId}" layout="block" styleClass="state undo">
-        <p>Bu ekrandan ayrılırsan yayından kaldırdığın etkinliği panelden geri getiremezsin.</p>
+        <p>Etkinliği hemen geri alabilir veya sonra pasif etkinlikler listesinden yayınlayabilirsin.</p>
         <h:form>
           <input type="hidden" name="csrfToken" value="#{adminAccess.csrfToken}"/>
           <input type="hidden" name="eventId" value="#{adminEventsView.removedId}"/>
@@ -80,7 +81,7 @@
                       <h:form>
                         <input type="hidden" name="csrfToken" value="#{adminAccess.csrfToken}"/>
                         <input type="hidden" name="eventId" value="#{item.id}"/>
-                        <p>Etkinlik listeden kalkar. Yalnız hemen ardından “Geri al” ile geri getirebilirsin.</p>
+                        <p>Etkinlik katalogdan kalkar. Pasif etkinlikler listesinden yeniden yayınlayabilirsin.</p>
                         <h:commandButton value="Evet, kaldır" action="#{adminEventsView.deactivate}"
                                          styleClass="button"/>
                       </h:form>
@@ -104,6 +105,67 @@
             <f:param name="page" value="#{adminEventsView.pageNumber + 1}"/>
           </h:link>
         </nav>
+      </h:panelGroup>
+
+      <h:panelGroup rendered="#{adminEventsView.inactiveTotalPages gt 0}" layout="block">
+        <section id="pasif" class="admin-inactive" aria-labelledby="pasif-title">
+          <h2 id="pasif-title">Pasif etkinlikler</h2>
+          <p class="section-lead">Katalogda görünmez; rezervasyon geçmişi korunur.</p>
+          <table class="admin-table">
+            <caption class="sr-only">Pasif etkinlikler</caption>
+            <thead>
+              <tr>
+                <th scope="col">Etkinlik</th>
+                <th scope="col">Tarih</th>
+                <th scope="col">Fiyat</th>
+                <th scope="col">Kalan / Toplam</th>
+                <th scope="col">İşlem</th>
+              </tr>
+            </thead>
+            <tbody>
+              <ui:repeat value="#{adminEventsView.inactiveItems}" var="item">
+                <tr>
+                  <th scope="row">
+                    <span class="admin-title"><h:outputText value="#{item.title}"/></span>
+                    <span class="card-line"><h:outputText value="#{item.venue}"/></span>
+                  </th>
+                  <td data-label="Tarih" class="num">#{catalogView.formatDate(item.startsAt)}</td>
+                  <td data-label="Fiyat" class="num">#{catalogView.formatPrice(item.ticketPrice)}</td>
+                  <td data-label="Kalan / Toplam" class="num">#{item.availableSeats} / #{item.capacity}</td>
+                  <td data-label="İşlem">
+                    <div class="admin-actions">
+                      <ui:fragment rendered="#{adminEventsView.isUpcoming(item)}">
+                        <h:form>
+                          <input type="hidden" name="csrfToken" value="#{adminAccess.csrfToken}"/>
+                          <input type="hidden" name="eventId" value="#{item.id}"/>
+                          <h:commandButton value="Yeniden yayınla" action="#{adminEventsView.activate}"
+                                           styleClass="button button-secondary"
+                                           a:aria-label="Yeniden yayınla: #{item.title}"/>
+                        </h:form>
+                      </ui:fragment>
+                      <ui:fragment rendered="#{not adminEventsView.isUpcoming(item)}">
+                        <span class="card-line">Tarihi geçti</span>
+                      </ui:fragment>
+                    </div>
+                  </td>
+                </tr>
+              </ui:repeat>
+            </tbody>
+          </table>
+          <h:panelGroup rendered="#{adminEventsView.inactiveTotalPages gt 1}" layout="block">
+            <nav class="pager" aria-label="Pasif etkinlik sayfaları">
+              <h:link outcome="/yonetim" value="Önceki" fragment="pasif"
+                      rendered="#{adminEventsView.inactivePageNumber gt 1}">
+                <f:param name="inactivePage" value="#{adminEventsView.inactivePageNumber - 1}"/>
+              </h:link>
+              <span>Sayfa #{adminEventsView.inactivePageNumber} / #{adminEventsView.inactiveTotalPages}</span>
+              <h:link outcome="/yonetim" value="Sonraki" fragment="pasif"
+                      rendered="#{adminEventsView.inactivePageNumber lt adminEventsView.inactiveTotalPages}">
+                <f:param name="inactivePage" value="#{adminEventsView.inactivePageNumber + 1}"/>
+              </h:link>
+            </nav>
+          </h:panelGroup>
+        </section>
       </h:panelGroup>
     </div>
   </ui:define>
