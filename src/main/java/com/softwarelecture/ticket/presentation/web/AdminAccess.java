@@ -53,7 +53,7 @@ public class AdminAccess {
     private void deny() {
         FacesContext context = FacesContext.getCurrentInstance();
         try {
-            // Sunucunun hata sayfası Türkçe harfleri bozduğu için özel mesaj verilmez.
+            // Ekranda gösterilen Türkçe sayfayı FacesViewFilter üretir.
             context.getExternalContext().responseSendError(HttpServletResponse.SC_FORBIDDEN, "Forbidden");
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);

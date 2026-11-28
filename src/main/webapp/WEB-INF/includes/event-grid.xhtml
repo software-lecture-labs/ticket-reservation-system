@@ -5,9 +5,24 @@
     <p role="alert"><h:outputText value="#{catalogView.errorMessage}"/></p>
   </h:panelGroup>
 
-  <h:panelGroup rendered="#{empty catalogView.errorMessage and empty catalogView.events}"
+  <h:panelGroup rendered="#{empty catalogView.errorMessage and empty catalogView.events and catalogView.pageNumber eq 1}"
                 layout="block" styleClass="state">
     <p>Aramanıza uyan etkinlik bulunamadı. Filtreleri değiştirmeyi deneyin.</p>
+  </h:panelGroup>
+
+  <h:panelGroup rendered="#{empty catalogView.errorMessage and empty catalogView.events and catalogView.pageNumber gt 1}"
+                layout="block" styleClass="state">
+    <p>Bu sayfada etkinlik yok.</p>
+    <p class="state-action">
+      <!-- Filtreler korunur; yalnız sayfa numarası bırakılır. -->
+      <h:link outcome="#{listPage}" value="İlk sayfaya dön" styleClass="button button-secondary">
+        <f:param name="city" value="#{catalogView.city}"/>
+        <f:param name="#{categoryParam}" value="#{catalogView.categoryId}"/>
+        <f:param name="q" value="#{catalogView.query}"/>
+        <f:param name="from" value="#{catalogView.from}"/>
+        <f:param name="to" value="#{catalogView.to}"/>
+      </h:link>
+    </p>
   </h:panelGroup>
 
   <ul class="event-grid">
