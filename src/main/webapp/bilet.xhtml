@@ -46,9 +46,13 @@
             <p class="hint seat-note">En fazla 10 koltuk seçebilirsin. Numaralar koltuğun salondaki yerini göstermez.</p>
             <a class="seat-skip" href="#seat-summary">Koltukları atla, özete geç</a>
 
-            <ui:repeat value="#{bookingView.seatGroups}" var="group">
+            <ui:repeat value="#{bookingView.seatGroups}" var="group" varStatus="loop">
               <fieldset class="seat-group">
                 <legend>Koltuklar <span class="num">#{group.label}</span></legend>
+                <!-- Yalnız görseldir: salon planı verisi olmadığı için "temsili" olarak belirtilir. -->
+                <ui:fragment rendered="#{loop.first}">
+                  <p class="seat-curtain">Perde (temsili)</p>
+                </ui:fragment>
                 <div class="seat-grid">
                   <ui:repeat value="#{group.seats}" var="seat">
                     <label class="seat">
