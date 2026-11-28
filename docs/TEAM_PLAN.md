@@ -5,7 +5,7 @@ Bu belge iş dağılımıdır; GitHub issue/assignee işlemi otomatik yapılmad�
 | Üye | Ad soyad | GitHub | Özellik dalı | İlk reviewer |
 |---|---|---|---|---|
 | 1 | Ensar Yıldırım | @ensaryldrm | `feature/ensaryldrm-auth` | Üye 2 |
-| 2 | Doldurulacak | @hesap | `feature/member-2-catalog` | Üye 3 |
+| 2 | Yusuf Enes Ercan | @ercnenesDev | `feature/enes-catalog` | Üye 3 |
 | 3 | Doldurulacak | @hesap | `feature/member-3-reservation` | Üye 4 |
 | 4 | Doldurulacak | @hesap | `feature/member-4-checkout` | Üye 5 |
 | 5 | Doldurulacak | @hesap | `feature/member-5-web` | Üye 6 |
