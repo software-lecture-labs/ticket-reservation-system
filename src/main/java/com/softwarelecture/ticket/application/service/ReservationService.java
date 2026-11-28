@@ -132,6 +132,20 @@ public class ReservationService implements ReservationCheckout {
     }
 
     @Override
+    public boolean tryConfirmPayment(UUID reservationId, String paymentReference, BigDecimal paidAmount) {
+        Event event = lockReservationEvent(reservationId);
+        Reservation reservation = locked(reservationId);
+        Instant now = clock.instant();
+        expireLocked(event, reservation, now);
+        boolean repeated = paymentReference != null && paymentReference.equals(reservation.getPaymentReference());
+        if (!repeated && reservation.getStatus() != ReservationStatus.ACTIVE) {
+            return false;
+        }
+        reservation.confirmPayment(paymentReference, paidAmount, now);
+        return true;
+    }
+
+    @Override
     public Reservation completeRefund(UUID reservationId, String paymentReference) {
         Event event = lockReservationEvent(reservationId);
         Reservation reservation = locked(reservationId);

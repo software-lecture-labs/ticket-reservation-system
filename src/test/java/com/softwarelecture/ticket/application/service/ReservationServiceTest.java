@@ -275,6 +275,37 @@ class ReservationServiceTest {
     }
 
     @Test
+    void paymentModuleCanConfirmAPayableHoldRepeatedly() {
+        Reservation result = service.create(owner, command(1));
+
+        assertTrue(service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
+        assertTrue(service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
+        assertEquals(ReservationStatus.CONFIRMED, result.getStatus());
+        assertFalse(service.tryConfirmPayment(result.getId(), "other-payment", new BigDecimal("150.00")));
+        assertEquals(4, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void lateConfirmationReportsFailureAndReleasesTheExpiredHold() {
+        Reservation result = service.create(owner, command(2));
+        clock.advance(Duration.ofMinutes(15));
+
+        assertFalse(service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("300.00")));
+        assertEquals(ReservationStatus.EXPIRED, result.getStatus());
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void cancelledHoldCannotBeConfirmedByTheTolerantCallbackEither() {
+        Reservation result = service.create(owner, command(1));
+        service.cancel(owner, result.getId());
+
+        assertFalse(service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
+        assertEquals(ReservationStatus.CANCELLED, result.getStatus());
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
     void aConfirmedReservationCannotBeCancelledAfterTheEventStarts() {
         Reservation result = service.create(owner, command(1));
         service.confirmPayment(result.getId(), "payment", new BigDecimal("150.00"));

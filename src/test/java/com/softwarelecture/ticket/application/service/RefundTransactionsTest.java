@@ -1,15 +1,21 @@
 package com.softwarelecture.ticket.application.service;
 
 import com.softwarelecture.ticket.application.dto.RefundResult;
+import com.softwarelecture.ticket.application.port.ReservationCheckout;
 import com.softwarelecture.ticket.domain.exception.DomainException;
 import com.softwarelecture.ticket.domain.model.Payment;
 import com.softwarelecture.ticket.domain.model.Refund;
 import com.softwarelecture.ticket.domain.model.RefundStatus;
+import com.softwarelecture.ticket.domain.model.Reservation;
+import com.softwarelecture.ticket.domain.model.Ticket;
 import com.softwarelecture.ticket.domain.port.PaymentGateway.Outcome;
 import com.softwarelecture.ticket.domain.port.PaymentGateway.Result;
 import com.softwarelecture.ticket.domain.repository.PaymentRepository;
 import com.softwarelecture.ticket.domain.repository.RefundRepository;
+import com.softwarelecture.ticket.domain.repository.ReservationRepository;
+import com.softwarelecture.ticket.domain.repository.TicketRepository;
 import jakarta.persistence.PersistenceException;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -18,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,8 +44,65 @@ class RefundTransactionsTest {
     private static final String KEY = "refund-key";
     private final InMemoryPayments payments = new InMemoryPayments();
     private final InMemoryRefunds refunds = new InMemoryRefunds();
-    private final RefundTransactions transactions = new RefundTransactions(
-            payments, refunds, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final Reservation reservation = confirmedReservation();
+    private final List<String> completedReferences = new ArrayList<>();
+    private Ticket ticket;
+    private final RefundTransactions transactions = new RefundTransactions(payments, refunds,
+            Clock.fixed(NOW, ZoneOffset.UTC), stub(ReservationRepository.class, "findOwned",
+                    arguments -> Optional.of(reservation)),
+            stub(ReservationCheckout.class, "completeRefund", arguments -> {
+                completedReferences.add((String) arguments[1]);
+                return reservation;
+            }),
+            stub(TicketRepository.class, "findByPaymentId", arguments -> Optional.ofNullable(ticket)));
+
+    @BeforeEach
+    void cancelThePaidReservation() {
+        reservation.cancel(NOW);
+    }
+
+    @Test
+    void asksForARefundOnlyAfterTheOwnerCancelledTheReservation() {
+        Payment payment = approvedPayment();
+        reservation.completeRefund("charge");
+
+        assertKind(DomainException.Kind.CONFLICT, () -> transactions.begin(OWNER, payment.getId(), KEY));
+        assertTrue(refunds.rows.isEmpty());
+    }
+
+    @Test
+    void completionReleasesTheReservationAndInvalidatesTheTicketOnce() {
+        Payment payment = approvedPayment();
+        ticket = Ticket.issue(payment, NOW);
+        RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
+        transactions.recordProviderResult(attempt.refundId(), new Result(Outcome.APPROVED, "refund-reference"));
+
+        assertEquals(RefundStatus.COMPLETED, transactions.complete(attempt.refundId()).status());
+        assertEquals(RefundStatus.COMPLETED, transactions.complete(attempt.refundId()).status());
+        assertEquals(List.of("charge"), completedReferences);
+        assertFalse(ticket.isValid());
+    }
+
+    @Test
+    void completionRequiresProviderApproval() {
+        Payment payment = approvedPayment();
+        RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
+
+        assertKind(DomainException.Kind.CONFLICT, () -> transactions.complete(attempt.refundId()));
+        assertKind(DomainException.Kind.NOT_FOUND, () -> transactions.complete(new UUID(0, 9)));
+        assertTrue(completedReferences.isEmpty());
+    }
+
+    @Test
+    void compensationCompletesWithoutTouchingTheReservation() {
+        Payment payment = pendingPayment();
+        payment.requireCompensation("charge", NOW);
+        RefundResult attempt = transactions.beginCompensation(payment.getId());
+        transactions.recordProviderResult(attempt.refundId(), new Result(Outcome.APPROVED, "refund-reference"));
+
+        assertEquals(RefundStatus.COMPLETED, transactions.complete(attempt.refundId()).status());
+        assertTrue(completedReferences.isEmpty());
+    }
 
     @Test
     void createsPendingNormalRefundUsingStoredPaymentAmount() {
@@ -205,6 +270,21 @@ class RefundTransactionsTest {
 
     private static void assertKind(DomainException.Kind kind, Runnable action) {
         assertEquals(kind, assertThrows(DomainException.class, action::run).getKind());
+    }
+
+    private static Reservation confirmedReservation() {
+        Reservation reservation = Reservation.create(OWNER, 1L, "Ada", "ada@example.com", 1, AMOUNT, NOW);
+        reservation.confirmPayment("charge", AMOUNT, NOW);
+        return reservation;
+    }
+
+    /** Yalnız adı verilen metodu yanıtlayan, diğer çağrılarda testi düşüren taklit. */
+    private static <T> T stub(Class<T> type, String expected, Function<Object[], Object> answer) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                (proxy, method, arguments) -> {
+                    assertEquals(expected, method.getName());
+                    return answer.apply(arguments);
+                }));
     }
 
     private static final class InMemoryPayments implements PaymentRepository {

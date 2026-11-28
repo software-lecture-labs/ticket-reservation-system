@@ -24,6 +24,8 @@ Taban: `http://localhost:8080/api`. JSON ve UTF-8 kullanılır. Tarihler ISO 860
 | GET | `/reservations?page=0&size=20` | `200`, yalnız oturum sahibinin sayfalı rezervasyonları |
 | GET | `/reservations/{uuid}` | `200`, rezervasyon özeti |
 | POST | `/reservations/{uuid}/cancel` | `200`, `CANCELLED`, `EXPIRED` veya ödeme iadesi bekleyen `REFUND_PENDING` |
+| POST | `/checkout` | `200`, ödeme durumu; onayda bilet. [Checkout ve iade sözleşmesi](payment-checkout-refund-api.md) |
+| POST | `/refunds` | `200`, iade bekleyen rezervasyonun iade durumu |
 
 Numaralı koltuk isteği için oluşturma gövdesine `"seatNumbers":[1,2]` ekleyin; liste uzunluğu `quantity` ile aynı olmalı ve tekrar içermemelidir. Alan verilmezse sunucu uygun ilk koltukları atar. Yanıtlar `seatNumbers` ve `expiresAt` alanlarını da içerir. `ACTIVE` ödeme bekleyen süreli tutmadır; son tarih etkinlik başlangıcından ileriye geçmez. Ayrıntılı örnekler ve Üye 4 ödeme/iade sözleşmesi: [Rezervasyon modülü](RESERVATIONS.md).
 
@@ -87,6 +89,7 @@ docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 --single-transaction
 | POST /reservations | 401 | Kendi adına | Kendi adına | Gerekli |
 | GET /reservations/{uuid} | 401 | Yalnız sahibi | Yalnız sahibi | Yok |
 | POST /reservations/{uuid}/cancel | 401 | Yalnız sahibi | Yalnız sahibi | Gerekli |
+| POST /checkout, POST /refunds | 401 | Yalnız sahibi | Yalnız sahibi | Gerekli |
 
 Giriş veya hesap geçişinden sonra aynı çerezle `GET /api/auth/csrf` çağırın. Oluşturma ve iptal POST isteklerinde güncel belirteci `X-CSRF-Token` başlığıyla gönderin. Üye 5, etkin kimliği `/auth/me` üzerinden okur. 401 durumunda giriş ekranına yönlendirir. 403 için hata kodu `CSRF` ise güncel belirteci alır; `FORBIDDEN` ise erişim reddini gösterir.
 
