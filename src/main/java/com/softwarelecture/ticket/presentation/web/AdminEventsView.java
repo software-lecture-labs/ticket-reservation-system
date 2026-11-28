@@ -36,7 +36,7 @@ public class AdminEventsView {
     private int loadedPage;
     private String errorMessage;
 
-    private EventPage result() {
+    private EventPage loadResult() {
         int number = getPageNumber();
         if (result == null || loadedPage != number) {
             loadedPage = number;
@@ -99,16 +99,16 @@ public class AdminEventsView {
         return id;
     }
 
-    private void message(FacesMessage.Severity severity, String text) {
+    private static void message(FacesMessage.Severity severity, String text) {
         FacesContext context = FacesContext.getCurrentInstance();
         context.addMessage(null, new FacesMessage(severity, text, null));
         context.getExternalContext().getFlash().setKeepMessages(true);
     }
 
-    public List<Event> getItems() { return result().items(); }
+    public List<Event> getItems() { return loadResult().items(); }
 
     public String getErrorMessage() {
-        result();
+        loadResult();
         return errorMessage;
     }
 
@@ -123,7 +123,7 @@ public class AdminEventsView {
     }
 
     public long getTotalPages() {
-        return (result().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
+        return (loadResult().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
     }
 
     public String getPage() { return page; }

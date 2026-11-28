@@ -42,7 +42,7 @@ public class MyReservationsView {
     private String errorMessage;
 
     /** Sayfa numarası istek içinde sonradan atanabildiği için önbellek numarayla birlikte tutulur. */
-    private ReservationPage result() {
+    private ReservationPage loadResult() {
         int number = getPageNumber();
         if (result == null || loadedPage != number) {
             loadedPage = number;
@@ -122,10 +122,10 @@ public class MyReservationsView {
         return SessionCsrf.token(request.getSession());
     }
 
-    public List<Reservation> getItems() { return result().items(); }
+    public List<Reservation> getItems() { return loadResult().items(); }
 
     public String getErrorMessage() {
-        result();
+        loadResult();
         return errorMessage;
     }
 
@@ -140,10 +140,10 @@ public class MyReservationsView {
     }
 
     public long getTotalPages() {
-        return (result().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
+        return (loadResult().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
     }
 
-    private void message(FacesMessage.Severity severity, String text) {
+    private static void message(FacesMessage.Severity severity, String text) {
         FacesContext context = FacesContext.getCurrentInstance();
         context.addMessage(null, new FacesMessage(severity, text, null));
         context.getExternalContext().getFlash().setKeepMessages(true);

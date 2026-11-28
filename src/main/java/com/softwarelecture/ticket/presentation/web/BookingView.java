@@ -100,7 +100,7 @@ public class BookingView {
         if (chosen.isEmpty()) {
             return;
         }
-        List<Integer> taken = seats().stream()
+        List<Integer> taken = loadSeats().stream()
                 .filter(seat -> !seat.isAvailable() && chosen.contains(seat.getNumber()))
                 .map(EventSeat::getNumber)
                 .toList();
@@ -144,7 +144,7 @@ public class BookingView {
         return groups;
     }
 
-    private List<EventSeat> seats() {
+    private List<EventSeat> loadSeats() {
         if (seats == null) {
             seats = List.of();
             if (isSeatMap()) {
@@ -199,7 +199,7 @@ public class BookingView {
     }
 
     public List<SeatGroup> getSeatGroups() {
-        return groupSeats(seats(), parseSeats(request.getParameterValues("seat")));
+        return groupSeats(loadSeats(), parseSeats(request.getParameterValues("seat")));
     }
 
     public List<Integer> getSelectedSeats() {
@@ -271,7 +271,7 @@ public class BookingView {
         return owner;
     }
 
-    private void message(FacesMessage.Severity severity, String text) {
+    private static void message(FacesMessage.Severity severity, String text) {
         FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(severity, text, null));
     }
 

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -85,7 +86,7 @@ class WebFlowUiTest {
 
         // 5. Ayrılan koltuk artık seçilemez.
         Page reopened = get(ticketPath);
-        assertTrue(!freeSeats(reopened).contains(seat), "Ayrılan koltuk hâlâ seçilebiliyor: " + seat);
+        assertFalse(freeSeats(reopened).contains(seat), "Ayrılan koltuk hâlâ seçilebiliyor: " + seat);
         assertContains(reopened, "aria-label=\"" + seat + " numaralı koltuk - Dolu\"");
 
         // 6. Rezervasyonlarım sayfasından iptal.
@@ -197,7 +198,7 @@ class WebFlowUiTest {
         while (matcher.find()) {
             seats.add(matcher.group(1));
         }
-        assertTrue(!seats.isEmpty(), "Sayfada seçilebilir koltuk yok: " + page.path());
+        assertFalse(seats.isEmpty(), "Sayfada seçilebilir koltuk yok: " + page.path());
         return seats;
     }
 

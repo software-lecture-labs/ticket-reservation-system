@@ -172,7 +172,7 @@ public class AccountView {
         return false;
     }
 
-    private void error(String text) {
+    private static void error(String text) {
         FacesContext.getCurrentInstance().addMessage(null,
                 new FacesMessage(FacesMessage.SEVERITY_ERROR, text, null));
     }

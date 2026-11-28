@@ -50,7 +50,7 @@ public class AdminAccess {
         return SessionCsrf.token(request.getSession());
     }
 
-    private void deny() {
+    private static void deny() {
         FacesContext context = FacesContext.getCurrentInstance();
         try {
             // Ekranda gösterilen Türkçe sayfayı FacesViewFilter üretir.

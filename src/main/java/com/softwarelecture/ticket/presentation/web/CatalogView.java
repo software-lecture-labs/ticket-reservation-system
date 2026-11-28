@@ -45,7 +45,7 @@ public class CatalogView {
     private String errorMessage;
 
     /** Sayfa sonucu birçok kez okuduğu için arama istek başına yalnız bir kez çalışır. */
-    private EventPage result() {
+    private EventPage loadResult() {
         if (result == null) {
             try {
                 Instant start = startOf(from);
@@ -112,10 +112,10 @@ public class CatalogView {
         return category == null ? null : category.getName();
     }
 
-    public List<Event> getEvents() { return result().items(); }
+    public List<Event> getEvents() { return loadResult().items(); }
 
     public String getErrorMessage() {
-        result();
+        loadResult();
         return errorMessage;
     }
 
@@ -129,7 +129,7 @@ public class CatalogView {
     }
 
     public long getTotalPages() {
-        return (result().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
+        return (loadResult().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
     }
 
     public String formatDate(Instant instant) {
