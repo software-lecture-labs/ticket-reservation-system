@@ -24,11 +24,8 @@ public class AdminEventsView {
     static final int PAGE_SIZE = 10;
     private static final String LIST = "/yonetim?faces-redirect=true";
 
-    @Inject
     private EventService events;
-    @Inject
     private AdminAccess access;
-    @Inject
     private HttpServletRequest request;
 
     private String page;
@@ -39,6 +36,17 @@ public class AdminEventsView {
     private String inactivePage;
     private EventPage inactiveResult;
     private int loadedInactivePage;
+
+    protected AdminEventsView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public AdminEventsView(EventService events, AdminAccess access, HttpServletRequest request) {
+        this.events = events;
+        this.access = access;
+        this.request = request;
+    }
 
     private EventPage loadResult() {
         int number = getPageNumber();

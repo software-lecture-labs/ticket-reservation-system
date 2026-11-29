@@ -11,6 +11,7 @@ import jakarta.faces.application.FacesMessage;
 import jakarta.faces.context.FacesContext;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import jakarta.inject.Provider;
 import jakarta.security.enterprise.AuthenticationStatus;
 import jakarta.security.enterprise.SecurityContext;
 import jakarta.security.enterprise.authentication.mechanism.http.AuthenticationParameters;
@@ -27,21 +28,30 @@ import java.util.Optional;
 public class AccountView {
     private static final String REDIRECT = "?faces-redirect=true";
 
-    @Inject
     private IdentityService identity;
-    @Inject
     private CurrentAccount account;
-    @Inject
     private SecurityContext security;
-    @Inject
     private HttpServletRequest request;
-    @Inject
-    private BookingView booking;
+    private Provider<BookingView> booking;
 
     private String email;
     private String password;
     private String passwordRepeat;
     private String eventId;
+
+    protected AccountView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public AccountView(IdentityService identity, CurrentAccount account, SecurityContext security,
+                       HttpServletRequest request, Provider<BookingView> booking) {
+        this.identity = identity;
+        this.account = account;
+        this.security = security;
+        this.request = request;
+        this.booking = booking;
+    }
 
     public String login() {
         if (!acceptsForm()) {
@@ -95,8 +105,9 @@ public class AccountView {
         if (user == null) {
             return withEvent("/giris", eventId);
         }
-        booking.setEventId(EventDetailView.parseId(eventId));
-        booking.setCustomerEmail(user.email());
+        BookingView form = booking.get();
+        form.setEventId(EventDetailView.parseId(eventId));
+        form.setCustomerEmail(user.email());
         return null;
     }
 

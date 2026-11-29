@@ -32,13 +32,9 @@ public class AdminEventFormView {
     private static final DateTimeFormatter INPUT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
     private static final Pattern PRICE = Pattern.compile("\\d{1,10}([.,]\\d{1,2})?");
 
-    @Inject
     private EventService events;
-    @Inject
     private VenueService venues;
-    @Inject
     private AdminAccess access;
-    @Inject
     private HttpServletRequest request;
 
     private String id;
@@ -53,6 +49,19 @@ public class AdminEventFormView {
     @Max(Event.MAX_CAPACITY)
     private Integer capacity;
     private String price;
+
+    protected AdminEventFormView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public AdminEventFormView(EventService events, VenueService venues, AdminAccess access,
+                              HttpServletRequest request) {
+        this.events = events;
+        this.venues = venues;
+        this.access = access;
+        this.request = request;
+    }
 
     /** Sayfa açılırken çalışır: önce erişim denetlenir, düzenlemede mevcut değerler forma konur. */
     public String open() {

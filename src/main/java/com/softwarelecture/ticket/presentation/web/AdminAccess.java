@@ -19,10 +19,18 @@ import java.io.UncheckedIOException;
 @Named
 @RequestScoped
 public class AdminAccess {
-    @Inject
     private CurrentAccount account;
-    @Inject
     private HttpServletRequest request;
+
+    protected AdminAccess() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public AdminAccess(CurrentAccount account, HttpServletRequest request) {
+        this.account = account;
+        this.request = request;
+    }
 
     /** Oturumu olmayan girişe gönderilir; yönetici olmayan 403 yanıtı alır. */
     public String openPage() {

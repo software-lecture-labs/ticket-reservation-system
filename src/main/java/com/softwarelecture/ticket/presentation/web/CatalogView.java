@@ -29,9 +29,7 @@ public class CatalogView {
     static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("d MMMM yyyy EEEE, HH:mm", TURKISH);
 
-    @Inject
     private EventService events;
-    @Inject
     private NavigationView navigation;
 
     private String city;
@@ -43,6 +41,16 @@ public class CatalogView {
 
     private EventPage result;
     private String errorMessage;
+
+    protected CatalogView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public CatalogView(EventService events, NavigationView navigation) {
+        this.events = events;
+        this.navigation = navigation;
+    }
 
     /** Sayfa sonucu birçok kez okuduğu için arama istek başına yalnız bir kez çalışır. */
     private EventPage loadResult() {
