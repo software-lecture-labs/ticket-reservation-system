@@ -2,6 +2,7 @@ package com.softwarelecture.ticket.presentation.web;
 
 import com.softwarelecture.ticket.application.dto.ReservationPage;
 import com.softwarelecture.ticket.application.service.EventService;
+import com.softwarelecture.ticket.application.service.PaymentOverviewService;
 import com.softwarelecture.ticket.application.service.ReservationService;
 import com.softwarelecture.ticket.domain.exception.DomainException;
 import com.softwarelecture.ticket.domain.model.Event;
@@ -30,6 +31,8 @@ public class MyReservationsView {
     private ReservationService reservations;
     private CurrentAccount account;
     private HttpServletRequest request;
+    private PaymentOverviewService overviews;
+    private CancellationFlow cancellations;
 
     private final Map<Long, Event> eventCache = new HashMap<>();
     private String page;
@@ -43,11 +46,14 @@ public class MyReservationsView {
 
     @Inject
     public MyReservationsView(EventService events, ReservationService reservations, CurrentAccount account,
-                              HttpServletRequest request) {
+                              HttpServletRequest request, PaymentOverviewService overviews,
+                              CancellationFlow cancellations) {
         this.events = events;
         this.reservations = reservations;
         this.account = account;
         this.request = request;
+        this.overviews = overviews;
+        this.cancellations = cancellations;
     }
 
     /** Sayfa numarası istek içinde sonradan atanabildiği için önbellek numarayla birlikte tutulur. */
@@ -72,16 +78,52 @@ public class MyReservationsView {
      */
     public String cancel() {
         try {
-            UUID owner = account.require().id();
-            if (!SessionCsrf.accepts(request.getSession(false), request.getParameter("csrfToken"))) {
-                throw new DomainException(DomainException.Kind.CSRF, "Oturum belirteci geçersiz. Sayfayı yenileyin.");
-            }
-            Reservation cancelled = reservations.cancel(owner, parseReference(request.getParameter("reservationId")));
-            message(FacesMessage.SEVERITY_INFO, BookingView.cancellationMessage(cancelled.getStatus()));
+            UUID owner = formOwner();
+            show(cancellations.cancel(owner, parseReference(request.getParameter("reservationId"))).notice());
         } catch (DomainException exception) {
             message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
         }
+        return listPage();
+    }
+
+    /** İade bekleyen kayıt için iadeyi yeniden ister. Kayıt numarası formdan okunur. */
+    public String retryRefund() {
+        try {
+            UUID owner = formOwner();
+            show(cancellations.refund(owner, parseReference(request.getParameter("reservationId"))));
+        } catch (DomainException exception) {
+            message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
+        }
+        return listPage();
+    }
+
+    /** İade bekleyen kayıtta gösterilecek düğmenin adı; düğme gerekmiyorsa null. */
+    public String refundActionLabel(Reservation reservation) {
+        if (reservation.getStatus() != ReservationStatus.REFUND_PENDING) {
+            return null;
+        }
+        try {
+            return CancellationFlow.retryLabel(
+                    overviews.find(account.require().id(), reservation.getId()).refund());
+        } catch (DomainException exception) {
+            return null;
+        }
+    }
+
+    private UUID formOwner() {
+        UUID owner = account.require().id();
+        if (!SessionCsrf.accepts(request.getSession(false), request.getParameter("csrfToken"))) {
+            throw new DomainException(DomainException.Kind.CSRF, "Oturum belirteci geçersiz. Sayfayı yenileyin.");
+        }
+        return owner;
+    }
+
+    private String listPage() {
         return "/rezervasyonlarim?faces-redirect=true&page=" + getPageNumber();
+    }
+
+    private static void show(PaymentView.Notice notice) {
+        message(notice.severity(), notice.text());
     }
 
     static UUID parseReference(String value) {
@@ -121,6 +163,14 @@ public class MyReservationsView {
     /** Yalnız düğmenin görünürlüğünü belirler; iptale izin verme kararı sunucudaki kurallardadır. */
     public boolean isCancellable(ReservationStatus status) {
         return status == ReservationStatus.ACTIVE || status == ReservationStatus.CONFIRMED;
+    }
+
+    /** Ödeme sayfasına giden bağlantının adı; bu kayıt için bağlantı yoksa null. */
+    public String paymentLinkLabel(Reservation reservation) {
+        if (reservation.getStatus() == ReservationStatus.ACTIVE) {
+            return reservation.getTotalPrice().signum() == 0 ? "Onaya geç" : "Ödemeye geç";
+        }
+        return reservation.getStatus() == ReservationStatus.CONFIRMED ? "Biletimi gör" : null;
     }
 
     public String seatLabel(List<Integer> seats) {

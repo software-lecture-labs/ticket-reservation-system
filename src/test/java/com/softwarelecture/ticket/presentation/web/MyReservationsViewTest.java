@@ -1,7 +1,9 @@
 package com.softwarelecture.ticket.presentation.web;
 
 import com.softwarelecture.ticket.domain.exception.DomainException;
+import com.softwarelecture.ticket.domain.model.Reservation;
 import com.softwarelecture.ticket.domain.model.ReservationStatus;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +33,26 @@ class MyReservationsViewTest {
         assertFalse(view.isCancellable(ReservationStatus.EXPIRED));
         assertFalse(view.isCancellable(ReservationStatus.REFUND_PENDING));
         assertFalse(view.isCancellable(ReservationStatus.REFUNDED));
+    }
+
+    @Test
+    void paymentLinkMatchesTheReservationState() {
+        assertEquals("Ödemeye geç", view.paymentLinkLabel(reservation(ReservationStatus.ACTIVE, BigDecimal.TEN)));
+        assertEquals("Onaya geç", view.paymentLinkLabel(reservation(ReservationStatus.ACTIVE, BigDecimal.ZERO)));
+        assertEquals("Biletimi gör",
+                view.paymentLinkLabel(reservation(ReservationStatus.CONFIRMED, BigDecimal.TEN)));
+        assertNull(view.paymentLinkLabel(reservation(ReservationStatus.CANCELLED, BigDecimal.TEN)));
+        assertNull(view.paymentLinkLabel(reservation(ReservationStatus.REFUND_PENDING, BigDecimal.TEN)));
+    }
+
+    private static Reservation reservation(ReservationStatus status, BigDecimal totalPrice) {
+        return new Reservation() {
+            @Override
+            public ReservationStatus getStatus() { return status; }
+
+            @Override
+            public BigDecimal getTotalPrice() { return totalPrice; }
+        };
     }
 
     @Test

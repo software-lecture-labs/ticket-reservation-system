@@ -13,10 +13,8 @@
 
   <ui:define name="content">
     <div class="container page-section">
-      <ui:fragment rendered="#{empty bookingView.resultId}">
-        <h1>Bilet al</h1>
-      </ui:fragment>
-      <ui:fragment rendered="#{empty bookingView.resultId and not empty bookingView.event}">
+      <h1>Bilet al</h1>
+      <ui:fragment rendered="#{not empty bookingView.event}">
         <p class="section-lead booking-title">
           <h:outputText value="#{bookingView.event.title}"/> ·
           <span class="num"><h:outputText value="#{catalogView.formatDate(bookingView.event.startsAt)}"/></span> ·
@@ -25,7 +23,7 @@
       </ui:fragment>
       <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
 
-      <h:panelGroup rendered="#{empty bookingView.resultId and not bookingView.formVisible}" layout="block"
+      <h:panelGroup rendered="#{not bookingView.formVisible}" layout="block"
                     styleClass="state">
         <p>#{empty bookingView.event ? 'Bilet almak için yayındaki bir etkinlik seç.' : 'Bilet satışı kapalı veya tükendi.'}</p>
         <p class="state-action"><h:link outcome="/index" value="Etkinliklere göz at"/></p>
@@ -138,54 +136,12 @@
                            validatorMessage="Bilet adedi 1 ile 10 arasında olmalı."/>
               <h:message id="quantityInput-error" for="quantityInput" styleClass="field-error"/>
             </h:panelGroup>
-            <h:commandButton value="Yerimi ayır" action="#{bookingView.book}" styleClass="button button-block"/>
-            <p class="hint">Koltuklar seçtiğinde değil, “Yerimi ayır” dediğinde senin için tutulur.</p>
+            <h:commandButton value="#{bookingView.event.ticketPrice.signum() == 0 ? 'Devam et' : 'Ödemeye geç'}"
+                             action="#{bookingView.book}" styleClass="button button-block"/>
+            <p class="hint">Koltuklar seçtiğinde değil, bu düğmeye bastığında senin için süreli olarak tutulur.</p>
           </div>
         </div>
       </h:form>
-
-      <h:panelGroup rendered="#{not empty bookingView.resultId}" layout="block" styleClass="confirm">
-        <div class="confirm-head" role="status">
-          <h1>Koltukların ayrıldı</h1>
-          <p class="section-lead">#{bookingView.resultFree
-              ? 'Rezervasyon henüz onaylanmadı. Onaylanmazsa süre sonunda koltuklar serbest kalır.'
-              : 'Ödeme henüz yapılmadı. Ödeme tamamlanmazsa süre sonunda koltuklar serbest kalır.'}</p>
-        </div>
-
-        <article class="ticket" aria-label="Rezervasyon özeti">
-          <ui:fragment rendered="#{not empty bookingView.event}">
-            <div class="ticket-part">
-              <h2><h:outputText value="#{bookingView.event.title}"/></h2>
-              <p class="num"><h:outputText value="#{catalogView.formatDate(bookingView.event.startsAt)}"/></p>
-              <p><h:outputText value="#{bookingView.event.venue}"/></p>
-            </div>
-          </ui:fragment>
-          <div class="ticket-part ticket-row">
-            <div>
-              <p class="ticket-label">Koltuklar</p>
-              <ul class="ticket-seats num" aria-label="Ayrılan koltuklar"><ui:repeat
-                  value="#{bookingView.resultSeatNumbers}" var="number"><li>#{number}</li></ui:repeat></ul>
-            </div>
-            <div class="ticket-end">
-              <p class="ticket-label">Toplam</p>
-              <p class="ticket-value num"><h:outputText value="#{catalogView.formatPrice(bookingView.resultTotalPrice)}"
-                  styleClass="#{bookingView.resultFree ? 'price-free' : ''}"/></p>
-            </div>
-          </div>
-          <div class="ticket-part">
-            <div class="ticket-row" data-countdown-row="true" hidden="hidden">
-              <p class="ticket-label">Kalan süre</p>
-              <p class="ticket-clock num" data-expires="#{bookingView.resultDeadline}"></p>
-            </div>
-            <p class="ticket-label">Durum: <h:outputText value="#{bookingView.resultStatus}"/></p>
-            <p class="ticket-label">Son tarih:
-              <span class="num"><h:outputText value="#{bookingView.resultExpiresAt}"/></span></p>
-          </div>
-        </article>
-
-        <p><h:link outcome="/rezervasyonlarim" value="Rezervasyonlarıma git" styleClass="button button-block"/></p>
-        <p class="confirm-number">Rezervasyon no: <h:outputText value="#{bookingView.resultId}"/></p>
-      </h:panelGroup>
     </div>
   </ui:define>
 </ui:composition>
