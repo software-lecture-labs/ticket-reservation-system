@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 public class AdminEventFormView {
     /** Tarayıcının tarih-saat alanının biçimi. */
     private static final DateTimeFormatter INPUT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
-    private static final Pattern PRICE = Pattern.compile("\\d{1,10}([.,]\\d{1,2})?");
+    private static final Pattern PRICE_FORMAT = Pattern.compile("\\d{1,10}([.,]\\d{1,2})?");
 
     private EventService events;
     private VenueService venues;
@@ -148,7 +148,7 @@ public class AdminEventFormView {
     /** Binlik ayırıcı kabul edilmez: "1.250" gibi bir değerin anlamı belirsiz kalır. */
     static BigDecimal parsePrice(String value) {
         String text = value == null ? "" : value.trim();
-        if (!PRICE.matcher(text).matches()) {
+        if (!PRICE_FORMAT.matcher(text).matches()) {
             throw new DomainException(DomainException.Kind.VALIDATION,
                     "Fiyatı binlik ayırıcı olmadan yaz: 220 veya 220,50.");
         }
