@@ -1,3 +1,4 @@
+
 services:
   db:
     image: postgres:17.6-alpine
@@ -9,12 +10,29 @@ services:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - ticket-data:/var/lib/postgresql/data
-      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 20
+
+  flyway:
+    image: redgate/flyway:11.8.2
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${DB_NAME:-tickets}
+      FLYWAY_USER: ${DB_USER:-tickets}
+      FLYWAY_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_BASELINE_ON_MIGRATE: "false"
+      FLYWAY_CLEAN_DISABLED: "true"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+    volumes:
+      - ./docker/migrations:/flyway/sql:ro
+    command: migrate
+    depends_on:
+      db:
+        condition: service_healthy
+
   app:
     build: .
     environment:
@@ -28,5 +46,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
+
 volumes:
   ticket-data:

@@ -150,3 +150,132 @@ Zamanlar UTC `Instant`, para TL cinsinden `BigDecimal` olarak tutulur. `006` mig
 `ReservationService.create(userId, command)` sahipliği yeni kayda yazar. `find(userId, id)` ve `cancel(userId, id)` için repository `id` ve `userId` koşullarını birlikte kullanır. Sahip eşleşmezse yalnızca kaydın varlığı sınanır; kişisel alanlar okunmaz. Varlığı bilinen yabancı kayıt 403, kayıp kayıt 404 üretir. İzin reddi stok veya durum güncellenmeden önce gerçekleşir. Sayfalı liste de güvenilir kullanıcı kimliğine göre filtrelenir.
 
 Üye 1 için dört dakikalık demo: ilk dakika kayıt ve tekrar kayıt; ikinci dakika giriş, oturum ve `/me`; üçüncü dakika iki hesapla rezervasyon ve başka sahibin 403 yanıtı; son dakika yetkili iptal, stok iadesi ve çıkış. Yönetim CRUD demosu Üye 2’nin uçlarıyla tamamlanacaktır.
+
+## Raporlama mimarisi (Üye 6)
+
+Raporlama modülü mevcut katmanlı monolit mimarisine
+uygun olarak geliştirilmiştir. Yeni bir mikroservis,
+veritabanı tablosu veya ayrı bir uygulama oluşturulmamıştır.
+
+### Katmanlar ve sorumluluklar
+
+| Katman | Sınıf | Sorumluluk |
+|---|---|---|
+| Presentation | ReportResource | REST endpoint, yetkilendirme ve HTTP yanıtı |
+| Application | ReportService | Tarih doğrulama ve rapor hesaplamaları |
+| Application DTO | ReportResult | Rapor sonucunun taşınması |
+| Domain | ReportRepository | Veri erişim sözleşmesi |
+| Infrastructure | JpaReportRepository | JPA ve JPQL sorguları |
+
+### Raporlama akışı
+
+```mermaid
+flowchart TD
+    Admin[ADMIN kullanıcısı] --> Resource[ReportResource]
+    Resource --> Service[ReportService]
+    Service --> Port[ReportRepository]
+    JPA[JpaReportRepository] -. uygular .-> Port
+    JPA --> DB[(PostgreSQL)]
+    Service --> DTO[ReportResult]
+    DTO --> Resource
+    Resource --> JSON[JSON yanıtı]
+```
+
+1. Yönetici GET /api/reports isteğini gönderir.
+2. Mevcut yetkilendirme filtresi kimliği ve ADMIN rolünü
+   kontrol eder.
+3. ReportResource tarih parametrelerini Instant türüne
+   dönüştürür.
+4. ReportService tarih aralığını doğrular.
+5. ReportRepository üzerinden gerekli veriler sorgulanır.
+6. JpaReportRepository, JPQL sorgularını çalıştırır.
+7. ReportService doluluk, rezervasyon ve ciro hesaplarını
+   gerçekleştirir.
+8. ReportResult nesnesi JSON yanıtı olarak döndürülür.
+
+### Veri erişimi
+
+Raporlama mevcut dört temel veri kaynağını kullanır:
+
+| Entity | Tablo | Kullanım amacı |
+|---|---|---|
+| Event | events | Kapasite ve koltuk doluluğu |
+| Reservation | reservations | Rezervasyon ve iptal durumları |
+| Payment | payments | Tahsil edilen ödeme toplamı |
+| Refund | refunds | Tamamlanan iade toplamı |
+
+Repository sorgularında tarih aralığı başlangıç dahil,
+bitiş hariç olacak şekilde uygulanır.
+
+Rezervasyon sayıları JPQL COUNT, ödeme ve iade toplamları
+JPQL SUM sorguları ile hesaplanır.
+
+Parasal toplamların boş dönmesi durumunda BigDecimal.ZERO
+kullanılır.
+
+Parametreli JPQL sorguları kullanılır. Kullanıcıdan alınan
+tarih değerleri doğrudan sorgu metnine birleştirilmez.
+
+### Transaction sınırı
+
+ReportService, Jakarta Transactions @Transactional
+anotasyonu ile çalışır.
+
+Raporlama işlemi mevcut verileri okur ve herhangi bir
+rezervasyon, ödeme, iade veya stok kaydını değiştirmez.
+
+PostgreSQL'in varsayılan READ COMMITTED izolasyonunda
+ayrı sorgular farklı anlık veri görünümlerini okuyabilir.
+Eşzamanlı veri değişiklikleri sırasında raporun bütün
+alanları için tek bir tutarlı snapshot garanti edilmez.
+
+### SOLID ilkeleri
+
+| İlke | Raporlama modülündeki karşılığı |
+|---|---|
+| SRP | HTTP işlemleri, hesaplamalar ve veri erişimi ayrı sınıflardadır |
+| OCP | Yeni rapor türleri mevcut iş modülleri değiştirilmeden geliştirilebilir |
+| LSP | Repository uygulamaları aynı ReportRepository sözleşmesine uyar |
+| ISP | Raporlama için ayrı ve amaca yönelik repository arayüzü kullanılır |
+| DIP | ReportService doğrudan JPA uygulamasına değil ReportRepository arayüzüne bağımlıdır |
+
+ReportService, repository bağımlılığını constructor
+injection ile alır. Böylece servis hesaplamaları
+veritabanından bağımsız olarak test edilebilir.
+
+### DTO ve veri güvenliği
+
+ReportResult, Java record yapısıyla tanımlanmıştır.
+
+Raporlama yanıtı üç temel veri grubundan oluşur:
+
+- EventOccupancy: etkinlik doluluk bilgileri.
+- ReservationSummary: rezervasyon durumlarının sayıları.
+- RevenueSummary: brüt ciro, iade ve net ciro.
+
+Etkinlik listesi List.copyOf ile savunmacı biçimde
+kopyalanır. Böylece dışarıdan listenin değiştirilmesi
+engellenir.
+
+Domain entity nesneleri doğrudan REST yanıtına verilmez.
+Raporlama yanıtında müşteri adı, e-posta, parola,
+ödeme referansı veya bilet kodu gibi kişisel ve hassas
+alanlar bulunmaz.
+
+### Hesaplama kuralları
+
+Parasal hesaplamalarda BigDecimal kullanılır.
+Doluluk oranı ve parasal toplamlar iki ondalık basamak
+hassasiyetinde hesaplanır.
+
+Net ciro, tahsil edilen ödeme toplamından tamamlanan
+iadelerin çıkarılmasıyla elde edilir.
+
+Raporlama mevcut rezervasyon, ödeme ve iade durumlarını
+kullanır. Diğer ekip üyelerinin iş kuralları yeniden
+uygulanmaz veya değiştirilmez.
+
+API sözleşmesi ve ayrıntılı hesaplama kuralları:
+[API.md](API.md#raporlama-üye-6).
+
+Test sonuçları: [VERIFICATION.md](VERIFICATION.md).
