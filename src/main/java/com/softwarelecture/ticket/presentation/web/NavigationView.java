@@ -19,13 +19,21 @@ public class NavigationView {
     static final String BRAND_NAME = "Bilet Rezervasyon";
     private static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
 
-    @Inject
     private CategoryService categoryService;
-    @Inject
     private VenueService venueService;
 
     private List<Category> categories;
     private List<String> cities;
+
+    protected NavigationView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public NavigationView(CategoryService categoryService, VenueService venueService) {
+        this.categoryService = categoryService;
+        this.venueService = venueService;
+    }
 
     public String getBrandName() { return BRAND_NAME; }
 

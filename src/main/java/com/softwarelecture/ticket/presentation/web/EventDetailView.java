@@ -14,14 +14,22 @@ import java.time.Instant;
 @Named
 @RequestScoped
 public class EventDetailView {
-    @Inject
     private EventService events;
-    @Inject
     private VenueService venues;
 
     private String id;
     private Event event;
     private boolean loaded;
+
+    protected EventDetailView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public EventDetailView(EventService events, VenueService venues) {
+        this.events = events;
+        this.venues = venues;
+    }
 
     /** Bulunamayan, pasif veya hatalı kimlikli etkinlik için null. */
     public Event getEvent() {

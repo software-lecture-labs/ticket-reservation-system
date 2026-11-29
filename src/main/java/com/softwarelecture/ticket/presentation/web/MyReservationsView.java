@@ -26,13 +26,9 @@ import java.util.UUID;
 public class MyReservationsView {
     static final int PAGE_SIZE = 10;
 
-    @Inject
     private EventService events;
-    @Inject
     private ReservationService reservations;
-    @Inject
     private CurrentAccount account;
-    @Inject
     private HttpServletRequest request;
 
     private final Map<Long, Event> eventCache = new HashMap<>();
@@ -40,6 +36,19 @@ public class MyReservationsView {
     private ReservationPage result;
     private int loadedPage;
     private String errorMessage;
+
+    protected MyReservationsView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public MyReservationsView(EventService events, ReservationService reservations, CurrentAccount account,
+                              HttpServletRequest request) {
+        this.events = events;
+        this.reservations = reservations;
+        this.account = account;
+        this.request = request;
+    }
 
     /** Sayfa numarası istek içinde sonradan atanabildiği için önbellek numarayla birlikte tutulur. */
     private ReservationPage loadResult() {
