@@ -17,12 +17,15 @@ import java.sql.SQLException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.postgresql.util.PSQLException;
 
 @ApplicationScoped
 @Transactional(Transactional.TxType.NOT_SUPPORTED)
 public class RefundService {
     private static final String BLOCKING_ATTEMPT_INDEX = "refunds_one_blocking_attempt_per_payment";
+    private static final Logger LOGGER = Logger.getLogger(RefundService.class.getName());
 
     private RefundTransactions transactions;
     private PaymentRepository payments;
@@ -55,6 +58,24 @@ public class RefundService {
 
     private RefundResult submit(Supplier<RefundResult> begin, Supplier<Optional<RefundResult>> findExisting,
                                 String idempotencyConstraint) {
+        RefundResult result = askProvider(begin, findExisting, idempotencyConstraint);
+        return result.status() == RefundStatus.PROVIDER_APPROVED ? completeLocally(result) : result;
+    }
+
+    /** Yerel tamamlama başarısızsa sağlayıcı onayı korunur; aynı istek yeniden denendiğinde tamamlanır. */
+    private RefundResult completeLocally(RefundResult approved) {
+        try {
+            RefundResult completed = transactions.complete(approved.refundId());
+            return new RefundResult(completed.refundId(), completed.status(), approved.newAttempt(),
+                    completed.providerReference());
+        } catch (RuntimeException failure) {
+            LOGGER.log(Level.WARNING, "Refund could not be completed, refund=" + approved.refundId(), failure);
+            return approved;
+        }
+    }
+
+    private RefundResult askProvider(Supplier<RefundResult> begin, Supplier<Optional<RefundResult>> findExisting,
+                                     String idempotencyConstraint) {
         RefundResult attempt;
         try {
             attempt = begin.get();

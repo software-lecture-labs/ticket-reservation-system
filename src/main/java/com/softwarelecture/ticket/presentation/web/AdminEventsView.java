@@ -11,11 +11,12 @@ import jakarta.faces.context.FacesContext;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
 import java.util.List;
 
 /**
- * Yönetim listesi. Mevcut servis yalnız yayında olan ve tarihi gelmemiş etkinlikleri listeler;
- * yayından kaldırılan etkinlik bu yüzden yalnız işlemin hemen ardından geri alınabilir.
+ * Yönetim listesi: yayındaki ve tarihi gelmemiş etkinliklerin altında pasif etkinlikler ayrıca sayfalanır;
+ * yayından kaldırılan etkinlik oradan yeniden yayınlanabilir.
  */
 @Named
 @RequestScoped
@@ -35,6 +36,9 @@ public class AdminEventsView {
     private EventPage result;
     private int loadedPage;
     private String errorMessage;
+    private String inactivePage;
+    private EventPage inactiveResult;
+    private int loadedInactivePage;
 
     private EventPage loadResult() {
         int number = getPageNumber();
@@ -49,6 +53,15 @@ public class AdminEventsView {
             }
         }
         return result;
+    }
+
+    private EventPage loadInactive() {
+        int number = getInactivePageNumber();
+        if (inactiveResult == null || loadedInactivePage != number) {
+            loadedInactivePage = number;
+            inactiveResult = events.listInactive(number - 1, PAGE_SIZE);
+        }
+        return inactiveResult;
     }
 
     public String deactivate() {
@@ -112,20 +125,41 @@ public class AdminEventsView {
         return errorMessage;
     }
 
+    public List<Event> getInactiveItems() { return loadInactive().items(); }
+
+    /**
+     * Tarihi geçmiş etkinlik yeniden yayınlansa da katalogda görünmediği için düğme gösterilmez. Liste en
+     * ileri tarihten geriye sıralıdır; gönderim sırasında henüz ilk sayfa okunurken de düğmeli satır
+     * düğmeli kalır ve eylem çalışır.
+     */
+    public boolean isUpcoming(Event event) {
+        return event.getStartsAt().isAfter(Instant.now());
+    }
+
     /** Ekranda sayfalar 1'den başlar; bozuk veya aşırı büyük değer ilk sayfa sayılır. */
-    public int getPageNumber() {
+    public int getPageNumber() { return parsePage(page); }
+
+    public int getInactivePageNumber() { return parsePage(inactivePage); }
+
+    private static int parsePage(String value) {
         try {
-            int number = page == null ? 1 : Integer.parseInt(page);
+            int number = value == null ? 1 : Integer.parseInt(value);
             return number < 1 || number > Integer.MAX_VALUE / PAGE_SIZE ? 1 : number;
         } catch (NumberFormatException exception) {
             return 1;
         }
     }
 
-    public long getTotalPages() {
-        return (loadResult().totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
+    public long getTotalPages() { return pageCount(loadResult()); }
+
+    public long getInactiveTotalPages() { return pageCount(loadInactive()); }
+
+    private static long pageCount(EventPage events) {
+        return (events.totalElements() + PAGE_SIZE - 1) / PAGE_SIZE;
     }
 
+    public String getInactivePage() { return inactivePage; }
+    public void setInactivePage(String inactivePage) { this.inactivePage = inactivePage; }
     public String getPage() { return page; }
     public void setPage(String page) { this.page = page; }
     public String getRemoved() { return removed; }

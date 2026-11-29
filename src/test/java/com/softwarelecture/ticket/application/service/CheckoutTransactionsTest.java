@@ -1,6 +1,8 @@
 package com.softwarelecture.ticket.application.service;
 
 import com.softwarelecture.ticket.application.dto.CheckoutResult;
+import com.softwarelecture.ticket.application.dto.RefundResult;
+import com.softwarelecture.ticket.application.port.ReservationCheckout;
 import com.softwarelecture.ticket.domain.exception.DomainException;
 import com.softwarelecture.ticket.domain.model.Payment;
 import com.softwarelecture.ticket.domain.model.PaymentStatus;
@@ -41,8 +43,14 @@ class CheckoutTransactionsTest {
     private final Reservation second = reservation();
     private final InMemoryPayments payments = new InMemoryPayments();
     private Ticket storedTicket;
-    private final CheckoutTransactions checkout = new CheckoutTransactions(
-            new OwnedReservations(), payments, new StoredTickets(), Clock.fixed(NOW, ZoneOffset.UTC));
+    private boolean payable = true;
+    private final List<UUID> confirmedReservations = new ArrayList<>();
+    private final CheckoutTransactions checkout = transactionsAt(NOW);
+
+    private CheckoutTransactions transactionsAt(Instant now) {
+        return new CheckoutTransactions(new OwnedReservations(), payments, new StoredTickets(),
+                Clock.fixed(now, ZoneOffset.UTC), new Confirmations());
+    }
 
     @Test
     void createsPendingAttemptWithStoredReservationTotal() {
@@ -107,6 +115,20 @@ class CheckoutTransactionsTest {
     }
 
     @Test
+    void replaysAConcurrentWinnerThatCommittedAfterTheKeyLookup() {
+        CheckoutResult winner = checkout.begin(OWNER, first.getId(), KEY);
+
+        payments.hiddenKeyReads = 1;
+        CheckoutResult replay = checkout.begin(OWNER, first.getId(), KEY);
+
+        assertEquals(winner.paymentId(), replay.paymentId());
+        assertFalse(replay.newAttempt());
+        assertEquals(1, payments.rows.size());
+        payments.hiddenKeyReads = 1;
+        assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "another-key"));
+    }
+
+    @Test
     void allowsDifferentKeyOnlyAfterDefinitiveDecline() {
         checkout.begin(OWNER, first.getId(), KEY);
         assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "another-key"));
@@ -156,7 +178,15 @@ class CheckoutTransactionsTest {
             }
         };
 
-        CheckoutResult replay = new CheckoutService(checkout, payments, gateway).checkout(OWNER, first.getId(), KEY);
+        RefundService noCompensation = new RefundService() {
+            @Override
+            public RefundResult compensate(UUID paymentId) {
+                return fail("An approved checkout must not be compensated.");
+            }
+        };
+
+        CheckoutResult replay = new CheckoutService(checkout, payments, gateway, noCompensation)
+                .checkout(OWNER, first.getId(), KEY);
         CheckoutResponse response = new CheckoutResponse(replay);
 
         assertEquals(payment.getId(), replay.paymentId());
@@ -207,16 +237,51 @@ class CheckoutTransactionsTest {
     }
 
     @Test
-    void recordsApprovedProviderReferenceWithoutCompletingCheckout() {
+    void approvalConfirmsTheReservationAndIssuesATicket() {
         CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+        CheckoutResult result = checkout.recordProviderResult(
+                attempt.paymentId(), new Result(Outcome.APPROVED, "provider-reference"));
+
+        assertEquals(PaymentStatus.APPROVED, result.status());
+        assertEquals("provider-reference", payments.rows.getFirst().getProviderReference());
+        assertEquals(List.of(first.getId()), confirmedReservations);
+        assertEquals(storedTicket.getCode(), result.ticket().orElseThrow().code());
+        assertTrue(new CheckoutResponse(result).completed);
+        assertEquals(result.ticket(), checkout.findExisting(OWNER, first.getId(), KEY).orElseThrow().ticket());
+    }
+
+    @Test
+    void approvalForAHoldThatCanNoLongerBePaidRequiresCompensationWithoutATicket() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+        payable = false;
+
         CheckoutResult result = checkout.recordProviderResult(
                 attempt.paymentId(), new Result(Outcome.APPROVED, "provider-reference"));
 
         assertEquals(PaymentStatus.COMPENSATION_REQUIRED, result.status());
         assertEquals("provider-reference", payments.rows.getFirst().getProviderReference());
         assertTrue(result.ticket().isEmpty());
-        assertEquals(PaymentStatus.COMPENSATION_REQUIRED,
-                checkout.findExisting(OWNER, first.getId(), KEY).orElseThrow().status());
+        assertNull(storedTicket);
+    }
+
+    @Test
+    void compensationFallbackOnlyAppliesToUnresolvedPayments() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+        CheckoutResult fallback = checkout.requireCompensation(attempt.paymentId(), "provider-reference");
+
+        assertEquals(PaymentStatus.COMPENSATION_REQUIRED, fallback.status());
+        assertKind(DomainException.Kind.CONFLICT,
+                () -> checkout.requireCompensation(attempt.paymentId(), "provider-reference"));
+        assertKind(DomainException.Kind.NOT_FOUND,
+                () -> checkout.requireCompensation(new UUID(0, 9), "provider-reference"));
+    }
+
+    @Test
+    void doesNotStartAChargeForAnExpiredHoldThatWasNotSweptYet() {
+        CheckoutTransactions afterDeadline = transactionsAt(NOW.plus(Reservation.HOLD_DURATION));
+
+        assertKind(DomainException.Kind.CONFLICT, () -> afterDeadline.begin(OWNER, first.getId(), KEY));
+        assertTrue(payments.rows.isEmpty());
     }
 
     private static Reservation reservation() {
@@ -286,6 +351,8 @@ class CheckoutTransactionsTest {
         private final List<Payment> rows = new ArrayList<>();
         private PersistenceException writeFailure;
         private int keyReads;
+        /** Henüz commit edilmemiş kaydı görmeyen anahtar sorgularını taklit eder. */
+        private int hiddenKeyReads;
 
         @Override
         public void save(Payment payment) {
@@ -298,6 +365,10 @@ class CheckoutTransactionsTest {
         @Override
         public Optional<Payment> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey) {
             keyReads++;
+            if (hiddenKeyReads > 0) {
+                hiddenKeyReads--;
+                return Optional.empty();
+            }
             return rows.stream().filter(payment -> payment.getUserId().equals(userId)
                     && payment.getIdempotencyKey().equals(idempotencyKey)).findFirst();
         }
@@ -318,6 +389,27 @@ class CheckoutTransactionsTest {
         }
     }
 
+    private final class Confirmations implements ReservationCheckout {
+        @Override
+        public boolean tryConfirmPayment(UUID reservationId, String paymentReference, BigDecimal paidAmount) {
+            assertEquals(new BigDecimal("251.00"), paidAmount);
+            if (payable) {
+                confirmedReservations.add(reservationId);
+            }
+            return payable;
+        }
+
+        @Override
+        public Reservation confirmPayment(UUID reservationId, String paymentReference, BigDecimal paidAmount) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Reservation completeRefund(UUID reservationId, String paymentReference) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
     private final class StoredTickets implements TicketRepository {
         @Override
         public Optional<Ticket> findByPaymentId(UUID paymentId) {
@@ -326,7 +418,7 @@ class CheckoutTransactionsTest {
 
         @Override
         public void save(Ticket ticket) {
-            throw new UnsupportedOperationException();
+            storedTicket = ticket;
         }
 
         @Override

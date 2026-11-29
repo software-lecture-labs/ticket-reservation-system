@@ -139,7 +139,7 @@ erDiagram
   }
 ```
 
-Zamanlar UTC `Instant`, para TL cinsinden `BigDecimal` olarak tutulur. `006` migration'ı canlı tahsis için `event_seats`, seçim geçmişi için `reservation_seats` ve rezervasyon süre/ödeme alanlarını ekler. Canlı etkinlik/koltuk çifti benzersizdir; geçmiş kayıtlar koltuğun yeniden kullanılmasını engellemez. `007` ve `008` migration'ları ödeme, bilet ve iade tablolarını (Üye 4) ekler.
+Zamanlar UTC `Instant`, para TL cinsinden `BigDecimal` olarak tutulur. `006` migration'ı canlı tahsis için `event_seats`, seçim geçmişi için `reservation_seats` ve rezervasyon süre/ödeme alanlarını ekler. Canlı etkinlik/koltuk çifti benzersizdir; geçmiş kayıtlar koltuğun yeniden kullanılmasını engellemez. `007` ve `008` migration'ları ödeme, bilet ve iade tablolarını (Üye 4) ekler; `010` ücretsiz biletin iadesi için sıfır tutarlı iade kaydına izin verir.
 
 **Katalog (Üye 2):** `003` migration'ı `venues` ve `categories` tablolarını, `events.venue_id` ve `events.category_id` sütunlarını ekler. İkisi de boş olabilir; böylece eski etkinlikler ve metin olan `events.venue` sütunu çalışmaya devam eder. Yönetim API'si etkinlik kaydederken `events.venue` metnini seçilen mekânın adından doldurur. `009` migration'ı `events.active` sütununu ekler: etkinlikler silinmez, pasife alınır; rezervasyon, ödeme ve bilet geçmişi bu yüzden korunur (`reservations.event_id` yabancı anahtarı silmeyi zaten engeller). Katalog sorguları yalnız `active = true` ve gelecekte başlayan etkinlikleri sabit sırayla (`starts_at`, `id`) döner; arama parametreleri [API sözleşmesinde](API.md) açıklanmıştır.
 

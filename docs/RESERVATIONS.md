@@ -91,9 +91,11 @@ Stok eşitliği: `capacity = available_seats + canlı tahsis sayısı`. Canlı t
 `application.port.ReservationCheckout` CDI ile inject edilebilir. Yalnız güvenilir sunucu içi ödeme modülü çağırır; müşterinin ödeme durumunu değiştirebileceği bir REST ucu eklenmedi.
 
 ```java
-Reservation confirmed = checkout.confirmPayment(reservationId, gatewayPaymentId, chargedAmount);
+boolean confirmed = checkout.tryConfirmPayment(reservationId, gatewayPaymentId, chargedAmount);
 Reservation refunded = checkout.completeRefund(reservationId, gatewayPaymentId);
 ```
+
+Ödeme modülü `tryConfirmPayment` kullanır: tutma artık ödenebilir değilse `false` döner (süresi dolmuşsa aynı transaction içinde serbest bırakır) ve tahsilat telafiye alınır. `confirmPayment` aynı durumda `409` fırlatan katı biçimdir. Uçlar ve durumlar: [Checkout ve iade sözleşmesi](payment-checkout-refund-api.md).
 
 - Onay tutarı sunucudaki toplamla aynı olmalıdır; referans 1–128 karakterdir ve DB'de benzersizdir.
 - Aynı referans/tutarla tekrar onay aynı durumu korur; geç gelen onay iptal edilmiş/sona ermiş tutmayı canlandıramaz.

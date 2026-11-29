@@ -35,10 +35,11 @@ Docker dışında Java 21 ile geliştirme, WAR dağıtımı ve sunucuya yayınla
 - JTA transaction: kontenjan azaltma + rezervasyon kaydı birlikte başarılı olur veya geri alınır.
 - Aynı etkinlik için `PESSIMISTIC_WRITE` kilidi; son bilete eşzamanlı taleplerde fazla satışın önlenmesi.
 - Tekrarlanan iptalde ikinci kez kontenjan iadesinin engellenmesi.
+- Sahte ödeme sağlayıcısıyla idempotent checkout, elektronik bilet kodu ve iade REST uçları. [Checkout ve iade sözleşmesi](docs/payment-checkout-refund-api.md).
 - PostgreSQL şeması, örnek veri, Docker ve Payara dağıtım yapılandırması.
 - JUnit testleri, ArchUnit katman testleri, Checkstyle, SpotBugs, JaCoCo ve GitHub Actions.
 
-Yönetici CRUD ekranları, ödeme/iade sağlayıcısı, elektronik bilet ve görsel koltuk haritası diğer ekip modüllerinde geliştirilecektir. Rezervasyon API'si koltuk seçimini, süreli tutmayı ve ödeme modülünün kullanacağı sunucu içi onay/iade sözleşmesini sağlar. Rezervasyon oluşturma, listeleme, görüntüleme ve iptal giriş gerektirir. ADMIN dahil her kullanıcı yalnız kendi rezervasyonlarına erişir. Yazma işlemleri güncel CSRF belirteci gerektirir. [Üye 3: kullanım, migration ve ödeme entegrasyonu](docs/RESERVATIONS.md).
+Yönetici CRUD ekranları, ödeme/bilet ekranları ve görsel koltuk haritası diğer ekip modüllerinde geliştirilecektir. Rezervasyon API'si koltuk seçimini, süreli tutmayı ve ödeme modülünün kullanacağı sunucu içi onay/iade sözleşmesini sağlar. Rezervasyon oluşturma, listeleme, görüntüleme ve iptal giriş gerektirir. ADMIN dahil her kullanıcı yalnız kendi rezervasyonlarına erişir. Yazma işlemleri güncel CSRF belirteci gerektirir. [Üye 3: kullanım, migration ve ödeme entegrasyonu](docs/RESERVATIONS.md).
 
 ## Altı kişilik iş bölümü
 
