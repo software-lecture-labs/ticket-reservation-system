@@ -79,7 +79,7 @@ public class MyReservationsView {
     public String cancel() {
         try {
             UUID owner = formOwner();
-            show(cancellations.cancel(owner, parseReference(request.getParameter("reservationId"))).notice());
+            show(cancellations.cancel(owner, parseReference(request.getParameter("reservationId"))));
         } catch (DomainException exception) {
             message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
         }

@@ -41,7 +41,6 @@ public class BookingView {
     private ReservationService reservations;
     private CurrentAccount account;
     private HttpServletRequest request;
-    private CancellationFlow cancellations;
 
     private Long eventId;
     @Min(1)
@@ -54,8 +53,6 @@ public class BookingView {
     @Email
     @Size(max = 254)
     private String customerEmail;
-    private String reservationId;
-    private Reservation result;
     private Event event;
     private boolean eventLoaded;
     private List<EventSeat> seats;
@@ -66,12 +63,11 @@ public class BookingView {
 
     @Inject
     public BookingView(EventService events, ReservationService reservations, CurrentAccount account,
-                       HttpServletRequest request, CancellationFlow cancellations) {
+                       HttpServletRequest request) {
         this.events = events;
         this.reservations = reservations;
         this.account = account;
         this.request = request;
-        this.cancellations = cancellations;
     }
 
     /** Koltukları süreli ayırır ve ödeme sayfasını açar. Başarısızsa form yerinde kalır. */
@@ -89,9 +85,9 @@ public class BookingView {
             } else {
                 chosen = List.of();
             }
-            result = reservations.create(owner,
+            Reservation created = reservations.create(owner,
                     new CreateReservation(getEventId(), customerName, customerEmail, quantity, chosen));
-            return "/odeme?faces-redirect=true&reservation=" + result.getId();
+            return "/odeme?faces-redirect=true&reservation=" + created.getId();
         } catch (DomainException exception) {
             message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
             // Koltuk listesi gönderimden önce okunmuş olabilir; güncel durum yeniden istenir.
@@ -189,7 +185,7 @@ public class BookingView {
      * Satışa açıklığın asıl denetimi servistedir.
      */
     public boolean isFormVisible() {
-        return result == null && getEvent() != null && ("POST".equals(request.getMethod()) || isOnSale());
+        return getEvent() != null && ("POST".equals(request.getMethod()) || isOnSale());
     }
 
     private boolean isOnSale() {
@@ -223,18 +219,6 @@ public class BookingView {
 
     public BigDecimal getSelectedTotal() {
         return getEvent().getTicketPrice().multiply(BigDecimal.valueOf(getSelectedSeats().size()));
-    }
-
-    public void cancel() {
-        try {
-            CancellationFlow.Outcome outcome = cancellations.cancel(formOwner(), UUID.fromString(reservationId));
-            result = outcome.reservation();
-            message(outcome.notice().severity(), outcome.notice().text());
-        } catch (IllegalArgumentException exception) {
-            message(FacesMessage.SEVERITY_ERROR, "Geçerli bir rezervasyon numarası girin.");
-        } catch (DomainException exception) {
-            message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
-        }
     }
 
     static String cancellationMessage(ReservationStatus status) {
@@ -298,13 +282,6 @@ public class BookingView {
     public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getCustomerEmail() { return customerEmail; }
     public void setCustomerEmail(String customerEmail) { this.customerEmail = customerEmail; }
-    public String getReservationId() { return reservationId; }
-    public void setReservationId(String reservationId) { this.reservationId = reservationId; }
-    public String getResultId() { return result == null ? null : result.getId().toString(); }
-    public String getResultStatus() {
-        return result == null ? null : statusText(result.getStatus(), result.getTotalPrice());
-    }
-
     public static final class SeatGroup {
         private final String label;
         private final List<SeatChoice> seats;

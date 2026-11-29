@@ -193,7 +193,6 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .auth section { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); }
 .auth h2 { font-size: 22px; }
 
-.receipt { margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; font-size: 14px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 
 /* Giriş ve üyelik: solda form, sağda tanıtım paneli */
 .auth-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 620px; margin-block: 32px 56px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; }
@@ -376,6 +375,11 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .pass-code { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 2px 7px; margin-top: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; font-weight: 700; }
 .pay-note { margin-top: 10px; text-align: center; }
 .cancel-confirm.pay-cancel { margin-top: 20px; text-align: center; }
+.account { width: min(420px, 100%); margin-inline: auto; text-align: center; }
+.account-card { margin-top: 24px; padding: 28px 22px; overflow-wrap: anywhere; text-align: center; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.account-avatar { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin: 0 auto 14px; font-size: 30px; font-weight: 800; color: #fff; background: var(--ink); border-radius: 50%; }
+.account-email { font-weight: 700; }
+.account-role { margin-bottom: 18px; font-size: 13px; color: var(--ink-muted); }
 
 /* 11. Alt bilgi */
 .site-footer { padding: 40px 0; font-size: 14px; color: var(--ink-muted); background: var(--soft); border-top: 1px solid var(--line); }

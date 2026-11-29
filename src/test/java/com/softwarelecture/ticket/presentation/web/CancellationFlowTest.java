@@ -40,30 +40,28 @@ class CancellationFlowTest {
     void cancellingAnUnpaidReservationAsksForNoRefund() {
         statusAfterCancel = ReservationStatus.CANCELLED;
 
-        CancellationFlow.Outcome outcome = flow().cancel(owner, reservationId);
+        PaymentView.Notice notice = flow().cancel(owner, reservationId);
 
         assertTrue(refundKeys.isEmpty());
-        assertEquals(ReservationStatus.CANCELLED, outcome.reservation().getStatus());
-        assertEquals(FacesMessage.SEVERITY_INFO, outcome.notice().severity());
+        assertEquals(FacesMessage.SEVERITY_INFO, notice.severity());
     }
 
     @Test
-    void cancellingAPaidReservationRequestsItsRefundAndReturnsTheFreshState() {
-        CancellationFlow.Outcome outcome = flow().cancel(owner, reservationId);
+    void cancellingAPaidReservationRequestsItsRefund() {
+        PaymentView.Notice notice = flow().cancel(owner, reservationId);
 
         assertEquals(List.of(CancellationFlow.refundKey(paymentId, 0)), refundKeys);
-        assertEquals(ReservationStatus.REFUNDED, outcome.reservation().getStatus());
-        assertEquals(CancellationFlow.notice(RefundStatus.COMPLETED), outcome.notice());
+        assertEquals(CancellationFlow.notice(RefundStatus.COMPLETED), notice);
     }
 
     @Test
     void aFailedRefundIsNotReportedAsAFailedCancellation() {
         refundFailure = new DomainException(DomainException.Kind.CONFLICT, "Başka bir iade var.");
 
-        CancellationFlow.Outcome outcome = flow().cancel(owner, reservationId);
+        PaymentView.Notice notice = flow().cancel(owner, reservationId);
 
-        assertEquals(FacesMessage.SEVERITY_WARN, outcome.notice().severity());
-        assertTrue(outcome.notice().text().startsWith("Rezervasyon iptal edildi ancak iade başlatılamadı"));
+        assertEquals(FacesMessage.SEVERITY_WARN, notice.severity());
+        assertTrue(notice.text().startsWith("Rezervasyon iptal edildi ancak iade başlatılamadı"));
     }
 
     @Test
@@ -109,12 +107,6 @@ class CancellationFlowTest {
             @Override
             public Reservation cancel(UUID userId, UUID id) {
                 return reservation(statusAfterCancel);
-            }
-
-            @Override
-            public Reservation find(UUID userId, UUID id) {
-                return reservation(refundFailure == null ? ReservationStatus.REFUNDED
-                        : ReservationStatus.REFUND_PENDING);
             }
         };
         PaymentOverviewService overviews = new PaymentOverviewService() {
