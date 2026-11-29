@@ -14,8 +14,12 @@ import java.util.List;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class VenueResource {
-    @Inject
     private VenueService venues;
+
+    @Inject
+    void inject(VenueService venues) {
+        this.venues = venues;
+    }
 
     @GET
     public List<VenueResponse> list() {

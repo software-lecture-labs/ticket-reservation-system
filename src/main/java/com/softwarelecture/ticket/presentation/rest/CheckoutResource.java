@@ -21,10 +21,14 @@ import jakarta.ws.rs.core.Response;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class CheckoutResource {
-    @Inject
     private CheckoutService checkout;
-    @Inject
     private CurrentAccount account;
+
+    @Inject
+    void inject(CheckoutService checkout, CurrentAccount account) {
+        this.checkout = checkout;
+        this.account = account;
+    }
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
