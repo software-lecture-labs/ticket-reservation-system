@@ -265,9 +265,6 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .seat-legend li { display: flex; align-items: center; gap: 8px; }
 .seat-legend .seat-box { width: 28px; min-height: 28px; }
 .seat-note { margin: 12px 0 0; }
-/* Yalnız klavyeyle üzerine gelince görünür. */
-.seat-skip { display: inline-block; margin-top: 8px; }
-.seat-skip:not(:focus) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .seat-group { margin: 20px 0 0; padding: 0; border: 0; }
 .seat-group legend { margin-bottom: 10px; padding: 0; font-size: 14px; font-weight: 700; }
 .seat-curtain { margin: 0 0 16px; padding: 8px 12px 10px; font-size: 13px; font-weight: 700; text-align: center; color: var(--ink-muted); background: var(--soft); border-bottom: 4px solid var(--ink-muted); border-radius: 0 0 50% 50% / 0 0 14px 14px; }

@@ -101,8 +101,8 @@ function showPasswordRules() {
 
 document.addEventListener('input', showPasswordRules);
 document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('[data-toggle]').forEach((button) => {
-    button.hidden = false;
+  document.querySelectorAll('[data-toggle], [data-seat-keys]').forEach((element) => {
+    element.hidden = false;
   });
 });
 
@@ -171,6 +171,19 @@ document.addEventListener('change', (event) => {
   updateSeatSummary();
 });
 window.addEventListener('pageshow', updateSeatSummary);
+
+// Koltuk kutusunda Enter formu göndermez; seçim bittiyse bilet sahibi bilgilerine geçer.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || !event.target.matches('input[name="seat"]')) {
+    return;
+  }
+  event.preventDefault();
+  if (document.querySelector('input[name="seat"]:checked')) {
+    document.getElementById('booking:name').focus();
+  } else {
+    document.querySelector('[data-seat-limit]').textContent = 'Önce Boşluk tuşuyla bir koltuk seç.';
+  }
+});
 
 // Geri sayım yalnız rezervasyondan sonra, sunucunun verdiği son tarihten gösterilir.
 document.addEventListener('DOMContentLoaded', () => {
