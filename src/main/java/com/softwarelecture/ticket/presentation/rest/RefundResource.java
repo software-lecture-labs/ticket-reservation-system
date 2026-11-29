@@ -21,10 +21,14 @@ import jakarta.ws.rs.core.Response;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class RefundResource {
-    @Inject
     private RefundService refunds;
-    @Inject
     private CurrentAccount account;
+
+    @Inject
+    void inject(RefundService refunds, CurrentAccount account) {
+        this.refunds = refunds;
+        this.account = account;
+    }
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)

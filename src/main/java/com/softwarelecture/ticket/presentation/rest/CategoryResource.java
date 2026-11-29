@@ -14,8 +14,12 @@ import java.util.List;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class CategoryResource {
-    @Inject
     private CategoryService categories;
+
+    @Inject
+    void inject(CategoryService categories) {
+        this.categories = categories;
+    }
 
     @GET
     public List<CategoryResponse> list() {
