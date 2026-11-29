@@ -40,8 +40,6 @@ class WebFlowUiTest {
     private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
     private static final Pattern FORM = Pattern.compile("<form\\b[^>]*>.*?</form>", Pattern.DOTALL);
     private static final Pattern INPUT = Pattern.compile("<input\\b[^>]*>", Pattern.DOTALL);
-    private static final Pattern FREE_SEAT =
-            Pattern.compile("<input\\b[^>]*name=\"seat\"[^>]*value=\"(\\d+)\"", Pattern.DOTALL);
 
     private final HttpClient client = HttpClient.newBuilder()
             .cookieHandler(new CookieManager())
@@ -194,9 +192,12 @@ class WebFlowUiTest {
 
     private static List<String> freeSeats(Page page) {
         List<String> seats = new ArrayList<>();
-        Matcher matcher = FREE_SEAT.matcher(page.body());
-        while (matcher.find()) {
-            seats.add(matcher.group(1));
+        Matcher inputs = INPUT.matcher(page.body());
+        while (inputs.find()) {
+            String tag = inputs.group();
+            if ("seat".equals(attribute(tag, "name")) && attribute(tag, "disabled") == null) {
+                seats.add(attribute(tag, "value"));
+            }
         }
         assertFalse(seats.isEmpty(), "Sayfada seçilebilir koltuk yok: " + page.path());
         return seats;
