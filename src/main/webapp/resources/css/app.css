@@ -354,11 +354,31 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
   .form-actions .button { flex: 1; }
 }
 
-/* Ödeme ve bilet düzeni önizlemesi. Pasif düğme renkle birlikte kesik kenarlıkla da ayrılır. */
-.button:disabled, .button:disabled:hover { color: var(--ink-muted); background: var(--soft); border: 1px dashed var(--field-line); cursor: not-allowed; }
-.confirm > .alert { margin-bottom: 20px; }
-.preview-next { margin-top: 16px; text-align: center; }
-.preview-next a { display: inline-block; padding: 10px 4px; }
+.confirm-link { margin-top: 16px; text-align: center; }
+.confirm-link a { display: inline-block; padding: 10px 4px; }
+.reservation-pay { margin-left: auto; }
+.confirm.confirm-wide { width: min(760px, 100%); }
+.pass { display: grid; grid-template-columns: minmax(0, 1fr) 240px; margin: 24px 0 20px; overflow: hidden; overflow-wrap: anywhere; border: 1px solid var(--line-strong); border-radius: 16px; }
+.pass-band { padding: 22px 26px; color: #fff; }
+.pass-band h2 { margin: 10px 0 0; font-size: 26px; line-height: 1.2; }
+.pass-category { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.pass-category .category-icon { width: 20px; height: 20px; }
+.pass-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; margin: 0; padding: 22px 26px; }
+.pass-facts dt { font-size: 12px; color: var(--ink-muted); }
+.pass-facts dd { margin: 2px 0 0; font-weight: 700; }
+.pass-wide { grid-column: 1 / -1; }
+.pass-stub { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 22px 18px; text-align: center; border-left: 2px dashed var(--line-strong); }
+/* Koçan çizgisinin iki ucundaki çentikler; taşan yarıları bilet kenarında kırpılır. */
+.pass-stub::before, .pass-stub::after { position: absolute; left: -12px; width: 20px; height: 20px; content: ""; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 50%; }
+.pass-stub::before { top: -11px; }
+.pass-stub::after { bottom: -11px; }
+.pass-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
+.pass-seats li { font-size: 22px; font-weight: 800; line-height: 1.3; }
+.pass-seats li:only-child { font-size: 48px; }
+.pass-price { font-size: 20px; font-weight: 800; }
+.pass-code { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 2px 7px; margin-top: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; font-weight: 700; }
+.pay-note { margin-top: 10px; text-align: center; }
+.cancel-confirm.pay-cancel { margin-top: 20px; text-align: center; }
 
 /* 11. Alt bilgi */
 .site-footer { padding: 40px 0; font-size: 14px; color: var(--ink-muted); background: var(--soft); border-top: 1px solid var(--line); }
@@ -417,6 +437,13 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
   .form-card { padding: 20px 16px; }
   .ticket-part { padding: 16px; }
+  .pass { grid-template-columns: minmax(0, 1fr); }
+  .pass-band, .pass-facts { padding: 18px 16px; }
+  .pass-band h2 { font-size: 22px; }
+  .pass-stub { border-top: 2px dashed var(--line-strong); border-left: 0; }
+  .pass-stub::before, .pass-stub::after { top: -12px; bottom: auto; }
+  .pass-stub::before { left: -11px; }
+  .pass-stub::after { right: -11px; left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .event-link .poster { transition: none; }

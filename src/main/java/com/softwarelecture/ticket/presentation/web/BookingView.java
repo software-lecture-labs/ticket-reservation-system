@@ -37,14 +37,11 @@ public class BookingView {
     static final int SEAT_GROUP_SIZE = 100;
     static final int SEAT_SELECTION_LIMIT = 10;
 
-    @Inject
     private EventService events;
-    @Inject
     private ReservationService reservations;
-    @Inject
     private CurrentAccount account;
-    @Inject
     private HttpServletRequest request;
+    private CancellationFlow cancellations;
 
     private Long eventId;
     @Min(1)
@@ -63,7 +60,22 @@ public class BookingView {
     private boolean eventLoaded;
     private List<EventSeat> seats;
 
-    public void book() {
+    protected BookingView() {
+        // CDI proxy constructor.
+    }
+
+    @Inject
+    public BookingView(EventService events, ReservationService reservations, CurrentAccount account,
+                       HttpServletRequest request, CancellationFlow cancellations) {
+        this.events = events;
+        this.reservations = reservations;
+        this.account = account;
+        this.request = request;
+        this.cancellations = cancellations;
+    }
+
+    /** Koltukları süreli ayırır ve ödeme sayfasını açar. Başarısızsa form yerinde kalır. */
+    public String book() {
         List<Integer> chosen = parseSeats(request.getParameterValues("seat"));
         try {
             UUID owner = formOwner();
@@ -71,7 +83,7 @@ public class BookingView {
                 String problem = selectionProblem(chosen);
                 if (problem != null) {
                     message(FacesMessage.SEVERITY_ERROR, problem);
-                    return;
+                    return null;
                 }
                 quantity = chosen.size();
             } else {
@@ -79,14 +91,13 @@ public class BookingView {
             }
             result = reservations.create(owner,
                     new CreateReservation(getEventId(), customerName, customerEmail, quantity, chosen));
-            // Rezervasyon kontenjanı değiştirir; etkinlik ve koltuklar sonraki okumada tazelenir.
-            forgetInventory();
-            reservationId = result.getId().toString();
+            return "/odeme?faces-redirect=true&reservation=" + result.getId();
         } catch (DomainException exception) {
             message(FacesMessage.SEVERITY_ERROR, exception.getMessage());
             // Koltuk listesi gönderimden önce okunmuş olabilir; güncel durum yeniden istenir.
             forgetInventory();
             warnAboutTakenSeats(chosen);
+            return null;
         }
     }
 
@@ -216,8 +227,9 @@ public class BookingView {
 
     public void cancel() {
         try {
-            result = reservations.cancel(formOwner(), UUID.fromString(reservationId));
-            message(FacesMessage.SEVERITY_INFO, cancellationMessage(result.getStatus()));
+            CancellationFlow.Outcome outcome = cancellations.cancel(formOwner(), UUID.fromString(reservationId));
+            result = outcome.reservation();
+            message(outcome.notice().severity(), outcome.notice().text());
         } catch (IllegalArgumentException exception) {
             message(FacesMessage.SEVERITY_ERROR, "Geçerli bir rezervasyon numarası girin.");
         } catch (DomainException exception) {
@@ -291,16 +303,6 @@ public class BookingView {
     public String getResultId() { return result == null ? null : result.getId().toString(); }
     public String getResultStatus() {
         return result == null ? null : statusText(result.getStatus(), result.getTotalPrice());
-    }
-    public List<Integer> getResultSeatNumbers() {
-        return result == null ? List.of() : result.getSeatNumbers().stream().sorted().toList();
-    }
-    public boolean isResultFree() { return result != null && result.getTotalPrice().signum() == 0; }
-    public BigDecimal getResultTotalPrice() { return result == null ? null : result.getTotalPrice(); }
-    public String getResultSeats() { return result == null ? null : seatText(result.getSeatNumbers()); }
-    public String getResultExpiresAt() { return result == null || result.getExpiresAt() == null ? null : formatTime(result.getExpiresAt()); }
-    public String getResultDeadline() {
-        return result == null || result.getExpiresAt() == null ? null : result.getExpiresAt().toString();
     }
 
     public static final class SeatGroup {

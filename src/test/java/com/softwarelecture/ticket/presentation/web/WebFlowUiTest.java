@@ -33,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  * <p>Yalnız adres verildiğinde çalışır:
  * {@code ./mvnw test -Dtest=WebFlowUiTest -Dui.baseUrl=http://localhost:8080}
  *
- * <p>Her çalıştırma yerel veritabanında bir deneme hesabı bırakır; açtığı rezervasyonu iptal eder.
+ * <p>Her çalıştırma yerel veritabanında bir deneme hesabı bırakır; açtığı rezervasyonları iptal eder.
+ * Ödeme sahte sağlayıcıyla yapılır; ödenen rezervasyonlar iptal ve iadeyle geri bırakılır.
  */
 @EnabledIfSystemProperty(named = "ui.baseUrl", matches = ".+")
 class WebFlowUiTest {
@@ -71,35 +72,81 @@ class WebFlowUiTest {
         assertContains(seatPage, "Seçimin");
 
         // 3. Koltuk seçilmeden gönderim rezervasyon oluşturmaz.
-        Page empty = submit(seatPage, form(seatPage, "id=\"booking\""), "Yerimi ayır",
+        String proceed = seatPage.body().contains("value=\"Devam et\"") ? "Devam et" : "Ödemeye geç";
+        Page empty = submit(seatPage, form(seatPage, "id=\"booking\""), proceed,
                 Map.of("booking:name", "Arayüz Testi"), List.of());
         assertContains(empty, "En az bir koltuk seç.");
 
-        // 4. Boş bir koltukla rezervasyon.
+        // 4. Boş bir koltukla rezervasyon ödeme sayfasını açar.
         String seat = freeSeats(empty).get(0);
-        Page ticket = submit(empty, form(empty, "id=\"booking\""), "Yerimi ayır",
-                Map.of("booking:name", "Arayüz Testi"), List.of(seat));
-        assertContains(ticket, "Koltukların ayrıldı");
-        openReservation = find(ticket.body(), "Rezervasyon no:\\s*([0-9a-f-]{36})", "rezervasyon numarası");
+        Page payment = reserve(empty, proceed, seat);
 
         // 5. Ayrılan koltuk artık seçilemez.
         Page reopened = get(ticketPath);
         assertFalse(freeSeats(reopened).contains(seat), "Ayrılan koltuk hâlâ seçilebiliyor: " + seat);
         assertContains(reopened, "aria-label=\"" + seat + " numaralı koltuk - Dolu\"");
 
-        // 6. Rezervasyonlarım sayfasından iptal.
+        // 6. Ödeme sayfasından vazgeçmek koltuğu bırakır.
+        Page givenUp = submit(payment, form(payment, "id=\"payment\""), "Evet, vazgeç", Map.of(), List.of());
+        assertEquals("/bilet.xhtml", givenUp.path(), "Vazgeçince bilet sayfası beklenir");
+        assertContains(givenUp, "Rezervasyon iptal edildi");
+        openReservation = null;
+        assertTrue(freeSeats(givenUp).contains(seat), "Vazgeçilen koltuk boşa çıkmadı: " + seat);
+
+        // 7. Yeni rezervasyonun ödeme sayfasına listeden dönülür.
+        reserve(givenUp, proceed, seat);
+        assertContains(get("/rezervasyonlarim.xhtml"), "odeme.xhtml?reservation=" + openReservation);
+        assertContains(get("/odeme.xhtml?reservation=" + openReservation), "Koltukların süreli olarak ayrıldı");
+        assertContains(get("/odeme.xhtml?reservation=" + UUID.randomUUID()), "Rezervasyon bulunamadı");
+
+        // 8. Rezervasyonlarım sayfasından iptal.
         Page cancelled = cancelFromList(openReservation);
         assertContains(cancelled, "Rezervasyon iptal edildi");
         assertContains(cancelled, "İptal edildi");
         openReservation = null;
         assertTrue(freeSeats(get(ticketPath)).contains(seat), "İptal edilen koltuk boşa çıkmadı: " + seat);
 
-        // 7. Normal kullanıcı yönetim sayfalarına erişemez.
+        // 9. Ödeme bileti üretir; listeden iptal iadeyi de tamamlar ve koltuğu bırakır.
+        pay(reserve(get(ticketPath), proceed, seat));
+        assertContains(get("/rezervasyonlarim.xhtml"), "Biletimi gör");
+        Page refunded = cancelFromList(openReservation);
+        assertContains(refunded, "iade tamamlandı");
+        assertContains(refunded, "İade edildi");
+        openReservation = null;
+        assertTrue(freeSeats(get(ticketPath)).contains(seat), "İade edilen koltuk boşa çıkmadı: " + seat);
+
+        // 10. Hesabım sayfasındaki numarayla iptal de aynı iadeyi yapar.
+        pay(reserve(get(ticketPath), proceed, seat));
+        Page account = get("/hesabim.xhtml");
+        Page byNumber = submit(account, form(account, "id=\"cancel\""), "Rezervasyonu iptal et",
+                Map.of("cancel:reference", openReservation), List.of());
+        assertContains(byNumber, "iade tamamlandı");
+        assertContains(byNumber, "İade edildi");
+        openReservation = null;
+        assertTrue(freeSeats(get(ticketPath)).contains(seat), "İade edilen koltuk boşa çıkmadı: " + seat);
+
+        // 11. Normal kullanıcı yönetim sayfalarına erişemez.
         for (String path : List.of("/yonetim.xhtml", "/yonetim-etkinlik.xhtml")) {
             Page denied = get(path);
             assertEquals(403, denied.status(), path);
             assertContains(denied, "Bu sayfaya erişim yetkin yok.");
         }
+    }
+
+    private Page reserve(Page seatPage, String button, String seat) throws IOException, InterruptedException {
+        Page payment = submit(seatPage, form(seatPage, "id=\"booking\""), button,
+                Map.of("booking:name", "Arayüz Testi"), List.of(seat));
+        assertEquals("/odeme.xhtml", payment.path(), "Rezervasyondan sonra ödeme sayfası beklenir");
+        assertContains(payment, "Koltukların süreli olarak ayrıldı");
+        openReservation = find(payment.body(), "Rezervasyon no:\\s*([0-9a-f-]{36})", "rezervasyon numarası");
+        return payment;
+    }
+
+    private void pay(Page payment) throws IOException, InterruptedException {
+        String button = payment.body().contains("value=\"Bileti onayla\"") ? "Bileti onayla" : "Ödemeyi tamamla";
+        Page ticket = submit(payment, form(payment, "id=\"payment\""), button, Map.of(), List.of());
+        assertContains(ticket, "Biletin hazır");
+        assertContains(ticket, "Bilet kodu");
     }
 
     /** Test yarıda kalırsa koltuk tutulu kalmasın diye iptal bir kez daha denenir. */

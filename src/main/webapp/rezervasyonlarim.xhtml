@@ -77,6 +77,18 @@
 
               <div class="reservation-foot">
                 <p class="reservation-number num">Rezervasyon no: #{reservation.id}</p>
+                <h:link outcome="/odeme" value="#{myReservationsView.paymentLinkLabel(reservation)}"
+                        rendered="#{not empty myReservationsView.paymentLinkLabel(reservation)}"
+                        styleClass="button reservation-pay">
+                  <f:param name="reservation" value="#{reservation.id}"/>
+                </h:link>
+                <ui:param name="refundAction" value="#{myReservationsView.refundActionLabel(reservation)}"/>
+                <h:form rendered="#{not empty refundAction}" styleClass="reservation-pay">
+                  <input type="hidden" name="csrfToken" value="#{myReservationsView.csrfToken}"/>
+                  <input type="hidden" name="reservationId" value="#{reservation.id}"/>
+                  <h:commandButton value="#{refundAction}" action="#{myReservationsView.retryRefund}"
+                                   styleClass="button"/>
+                </h:form>
                 <h:panelGroup rendered="#{myReservationsView.isCancellable(reservation.status)}" layout="block">
                   <!-- İptal geri alınamadığı için iki adımlıdır; betik gerektirmez. -->
                   <details class="cancel-confirm">
@@ -84,7 +96,8 @@
                     <h:form>
                       <input type="hidden" name="csrfToken" value="#{myReservationsView.csrfToken}"/>
                       <input type="hidden" name="reservationId" value="#{reservation.id}"/>
-                      <p>Bu işlem geri alınamaz.</p>
+                      <p>#{reservation.status eq 'CONFIRMED'
+                          ? 'Biletin geçersiz olur. Bu işlem geri alınamaz.' : 'Bu işlem geri alınamaz.'}</p>
                       <h:commandButton value="Evet, iptal et" action="#{myReservationsView.cancel}"
                                        styleClass="button"/>
                     </h:form>

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<ui:composition xmlns="http://www.w3.org/1999/xhtml" xmlns:h="jakarta.faces.html" xmlns:f="jakarta.faces.core"
+                xmlns:ui="jakarta.faces.facelets" xmlns:a="jakarta.faces.passthrough" template="/WEB-INF/templates/layout.xhtml">
+  <ui:define name="title">#{paymentView.heading} | #{navigationView.brandName}</ui:define>
+
+  <ui:define name="metadata">
+    <f:metadata>
+      <f:viewParam name="reservation" value="#{paymentView.reservation}"/>
+      <!-- Sunucu tarafı erişim denetimi: oturum yoksa giriş ekranı açılır; sayfa yalnız sahibinindir. -->
+      <f:viewAction action="#{accountView.requireLogin}"/>
+    </f:metadata>
+  </ui:define>
+
+  <ui:define name="content">
+    <div class="container page-section">
+      <div class="confirm #{paymentView.screen eq 'TICKET' ? 'confirm-wide' : ''}">
+        <div class="confirm-head">
+          <h1>#{paymentView.heading}</h1>
+          <h:panelGroup rendered="#{paymentView.screen eq 'PAY'}" layout="block">
+            <p class="section-lead">#{paymentView.free
+                ? 'Koltukların süreli olarak ayrıldı. Onaylamazsan süre sonunda serbest kalır.'
+                : 'Koltukların süreli olarak ayrıldı. Ödemezsen süre sonunda serbest kalır.'}</p>
+          </h:panelGroup>
+          <h:panelGroup rendered="#{paymentView.screen eq 'WAITING'}" layout="block">
+            <p class="section-lead">Tahsilat gerçekleşmiş olabilir. Yeniden ödeme başlatma.</p>
+          </h:panelGroup>
+          <h:panelGroup rendered="#{paymentView.screen eq 'COMPENSATION'}" layout="block">
+            <p class="section-lead">#{paymentView.compensationText}</p>
+          </h:panelGroup>
+        </div>
+        <ui:include src="/WEB-INF/includes/alerts.xhtml"/>
+
+        <ui:fragment rendered="#{paymentView.screen eq 'MISSING'}">
+          <div class="state">
+            <p>Bu adreste sana ait bir rezervasyon yok.</p>
+          </div>
+        </ui:fragment>
+
+        <ui:fragment rendered="#{paymentView.screen ne 'MISSING'}">
+          <ui:fragment rendered="#{paymentView.screen eq 'TICKET'}">
+            <article class="pass" aria-label="Bilet">
+              <div class="pass-main">
+                <!-- Bant rengi etkinliğin afişiyle aynı kuraldan gelir. -->
+                <div class="pass-band poster-#{empty paymentView.event.categoryId ? 0 : paymentView.event.categoryId mod 3}">
+                  <p class="pass-category">
+                    <ui:include src="/WEB-INF/includes/category-icon.xhtml">
+                      <ui:param name="categoryName" value="#{catalogView.categoryName(paymentView.event.categoryId)}"/>
+                    </ui:include>
+                    <h:outputText value="#{catalogView.categoryName(paymentView.event.categoryId)}"/>
+                  </p>
+                  <h2><h:outputText value="#{paymentView.event.title}"/></h2>
+                </div>
+                <dl class="pass-facts">
+                  <div><dt>Tarih</dt><dd class="num">#{paymentView.eventDate}</dd></div>
+                  <div><dt>Saat</dt><dd class="num">#{paymentView.eventTime}</dd></div>
+                  <div><dt>Mekân</dt><dd><h:outputText value="#{paymentView.event.venue}"/></dd></div>
+                  <div><dt>Bilet sahibi</dt><dd><h:outputText value="#{paymentView.booking.customerName}"/></dd></div>
+                  <div class="pass-wide"><dt>Düzenlenme</dt>
+                    <dd class="num">#{catalogView.formatDate(paymentView.overview.ticket.issuedAt)}</dd></div>
+                </dl>
+              </div>
+              <div class="pass-stub">
+                <div>
+                  <p class="ticket-label">#{paymentView.seatNumbers.size() gt 1 ? 'Koltuklar' : 'Koltuk'}</p>
+                  <ul class="pass-seats num" aria-label="Koltuk numaraları"><ui:repeat
+                      value="#{paymentView.seatNumbers}" var="number"><li>#{number}</li></ui:repeat></ul>
+                </div>
+                <p class="pass-price num">#{catalogView.formatPrice(paymentView.booking.totalPrice)}</p>
+                <p class="status status-CONFIRMED">Onaylandı</p>
+                <div>
+                  <p class="ticket-label">Bilet kodu</p>
+                  <!-- Gruplar arasındaki boşluk yalnız görünümdedir; kopyalanan kod bitişik kalır. -->
+                  <p class="pass-code"><ui:repeat value="#{paymentView.ticketCodeGroups}"
+                      var="group"><span>#{group}</span></ui:repeat></p>
+                </div>
+              </div>
+            </article>
+          </ui:fragment>
+
+          <ui:fragment rendered="#{paymentView.screen ne 'TICKET'}">
+          <article class="ticket" aria-label="Rezervasyon özeti">
+            <div class="ticket-part">
+              <h2><h:outputText value="#{paymentView.event.title}"/></h2>
+              <p class="num"><h:outputText value="#{catalogView.formatDate(paymentView.event.startsAt)}"/></p>
+              <p><h:outputText value="#{paymentView.event.venue}"/></p>
+            </div>
+            <div class="ticket-part ticket-row">
+              <div>
+                <p class="ticket-label">Koltuklar</p>
+                <ul class="ticket-seats num" aria-label="Koltuk numaraları"><ui:repeat
+                    value="#{paymentView.seatNumbers}" var="number"><li>#{number}</li></ui:repeat></ul>
+              </div>
+              <div class="ticket-end">
+                <p class="ticket-label">Toplam</p>
+                <p class="ticket-value num"><h:outputText
+                    value="#{catalogView.formatPrice(paymentView.booking.totalPrice)}"
+                    styleClass="#{paymentView.free ? 'price-free' : ''}"/></p>
+              </div>
+            </div>
+            <ui:fragment rendered="#{paymentView.screen eq 'PAY'}">
+              <div class="ticket-part">
+                <div class="ticket-row" data-countdown-row="true" hidden="hidden">
+                  <p class="ticket-label">Kalan süre</p>
+                  <p class="ticket-clock num" data-expires="#{paymentView.deadline}"></p>
+                </div>
+                <p class="ticket-label">Son tarih: <span class="num">#{paymentView.deadlineText}</span></p>
+              </div>
+            </ui:fragment>
+          </article>
+          </ui:fragment>
+
+          <h:form id="payment" rendered="#{paymentView.formVisible}">
+            <input type="hidden" name="csrfToken" value="#{paymentView.csrfToken}"/>
+            <input type="hidden" name="reservationId" value="#{paymentView.booking.id}"/>
+            <input type="hidden" name="attempt" value="#{paymentView.overview.declinedPayments}"/>
+            <h:commandButton value="#{paymentView.screen eq 'COMPENSATION' ? 'İadeyi tekrar dene'
+                : (paymentView.free ? 'Bileti onayla' : 'Ödemeyi tamamla')}"
+                             action="#{paymentView.pay}" styleClass="button button-block"/>
+            <ui:fragment rendered="#{paymentView.screen eq 'PAY'}">
+              <p class="hint pay-note">#{paymentView.free ? 'Bu etkinlik ücretsizdir.'
+                  : 'Bu bir deneme ödemesidir. Kart bilgisi istenmez ve para çekilmez.'}</p>
+              <!-- Vazgeçmek koltukları bıraktığı için iki adımlıdır; betik gerektirmez. -->
+              <details class="cancel-confirm pay-cancel">
+                <summary>Vazgeç</summary>
+                <p>Rezervasyon iptal edilir ve koltukların serbest kalır.</p>
+                <h:commandButton value="Evet, vazgeç" action="#{paymentView.giveUp}"
+                                 styleClass="button button-secondary"/>
+              </details>
+            </ui:fragment>
+          </h:form>
+
+          <ui:fragment rendered="#{paymentView.screen eq 'WAITING'}">
+            <p>
+              <h:link outcome="/odeme" value="Durumu yenile" styleClass="button button-block">
+                <f:param name="reservation" value="#{paymentView.booking.id}"/>
+              </h:link>
+            </p>
+          </ui:fragment>
+        </ui:fragment>
+
+        <ui:fragment rendered="#{paymentView.screen ne 'PAY'}">
+          <p class="confirm-link"><h:link outcome="/rezervasyonlarim" value="Rezervasyonlarıma git"/></p>
+        </ui:fragment>
+        <ui:fragment rendered="#{paymentView.screen ne 'MISSING'}">
+          <p class="confirm-number">Rezervasyon no: <h:outputText value="#{paymentView.booking.id}"/></p>
+        </ui:fragment>
+      </div>
+    </div>
+  </ui:define>
+</ui:composition>
