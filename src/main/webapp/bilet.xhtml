@@ -142,6 +142,14 @@
             <p class="hint">Koltuklar seçtiğinde değil, bu düğmeye bastığında senin için süreli olarak tutulur.</p>
           </div>
         </div>
+
+        <ui:fragment rendered="#{bookingView.seatMap}">
+          <!-- Yalnız dar ekranda ve betik varken görünür; formu göndermez, bilet sahibi bilgilerine götürür. -->
+          <div class="seat-bar" data-seat-bar="true" hidden="hidden">
+            <p class="num" data-seat-bar-text="true"></p>
+            <button type="button" class="button" data-seat-bar-go="true">Bilgilere geç</button>
+          </div>
+        </ui:fragment>
       </h:form>
     </div>
   </ui:define>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Üst çubuktaki bilet logosu; küçük boyutta ve koyu sekmede seçilsin diye dolu zemin üzerindedir. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <rect width="24" height="24" rx="5" fill="#a8201a"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2" stroke-linejoin="round">
+    <path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z"/>
+    <path d="M15 6v12" stroke-dasharray="2 2"/>
+  </g>
+</svg>

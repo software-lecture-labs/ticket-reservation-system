@@ -5,9 +5,10 @@
 <h:head>
   <title><ui:insert name="title">#{navigationView.brandName}</ui:insert></title>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <link rel="icon" type="image/svg+xml" href="#{request.contextPath}/resources/images/favicon.svg"/>
   <!-- Stil her değiştiğinde v değeri artırılır; tarayıcı önbelleğindeki eski dosya kullanılmaz. -->
-  <h:outputStylesheet library="css" name="app.css?v=27"/>
-  <h:outputScript library="js" name="forms.js?v=27"/>
+  <h:outputStylesheet library="css" name="app.css?v=28"/>
+  <h:outputScript library="js" name="forms.js?v=28"/>
 </h:head>
 <h:body>
   <!-- Satır içi SVG etiketlerine xmlns yazılmaz: Faces, iç içe ad alanı tanımından sonra kapanış etiketi yutuyor. -->

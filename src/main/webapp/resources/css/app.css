@@ -296,7 +296,12 @@ input.is-invalid:focus, select.is-invalid:focus { background: var(--error-soft);
 .booking-totals dt { color: var(--ink-muted); }
 .booking-totals dd { margin: 0; font-weight: 700; }
 .booking-totals .booking-total dd { font-size: 24px; font-weight: 800; }
+.seat-bar { display: none; }
 @media (max-width: 899px) {
+  .seat-bar:not([hidden]) { position: fixed; right: 0; bottom: 0; left: 0; z-index: 9; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4vw calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); box-shadow: var(--shadow-bar); }
+  .seat-bar p { min-width: 0; margin: 0; font-weight: 800; }
+  /* Klavyeyle gezilen koltuk alt çubuğun arkasında kalmaz. */
+  .seat input { scroll-margin-bottom: 96px; }
   .booking, .booking-single { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .booking-panel { position: static; max-height: none; overflow: visible; padding: 20px 16px; }
 }
