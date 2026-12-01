@@ -154,7 +154,34 @@ function updateSeatSummary() {
   if (quantity) {
     quantity.value = String(Math.max(1, selected.length));
   }
+  const barText = document.querySelector('[data-seat-bar-text]');
+  if (barText) {
+    barText.textContent = `${selected.length} koltuk · ${summary.querySelector('[data-seat-total]').textContent}`;
+  }
+  placeSeatBar();
 }
+
+// Alt çubuk, koltuk seçiliyken ve özet henüz ekranın altındayken gösterilir; forma ulaşınca onu örtmez.
+function placeSeatBar() {
+  const bar = document.querySelector('[data-seat-bar]');
+  if (!bar) {
+    return;
+  }
+  const panelTop = document.querySelector('.booking-panel').getBoundingClientRect().top;
+  const selected = document.querySelector('input[name="seat"]:checked');
+  bar.hidden = !selected || panelTop < window.innerHeight;
+}
+
+window.addEventListener('scroll', placeSeatBar, { passive: true });
+window.addEventListener('resize', placeSeatBar);
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('[data-seat-bar-go]')) {
+    return;
+  }
+  const name = document.getElementById('booking:name');
+  name.focus({ preventScroll: true });
+  name.scrollIntoView({ block: 'center' });
+});
 
 document.addEventListener('change', (event) => {
   const box = event.target;
