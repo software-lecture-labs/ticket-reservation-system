@@ -38,26 +38,20 @@ public class CancellationFlow {
         this.refunds = refunds;
     }
 
-    /** İptal sonrasındaki güncel rezervasyon ve kullanıcıya gösterilecek sonuç. */
-    record Outcome(Reservation reservation, PaymentView.Notice notice) {
-    }
-
     /** İptal eder; ödenmiş rezervasyonda iadeyi de aynı istekte başlatır. */
-    Outcome cancel(UUID owner, UUID reservationId) {
+    PaymentView.Notice cancel(UUID owner, UUID reservationId) {
         Reservation cancelled = reservations.cancel(owner, reservationId);
         if (cancelled.getStatus() != ReservationStatus.REFUND_PENDING) {
-            return new Outcome(cancelled, new PaymentView.Notice(FacesMessage.SEVERITY_INFO,
-                    BookingView.cancellationMessage(cancelled.getStatus())));
+            return new PaymentView.Notice(FacesMessage.SEVERITY_INFO,
+                    BookingView.cancellationMessage(cancelled.getStatus()));
         }
-        PaymentView.Notice notice;
         try {
-            notice = refund(owner, reservationId);
+            return refund(owner, reservationId);
         } catch (DomainException exception) {
             // İptal kaydedildi; yalnız iade yapılamadı. Bu, iptal hatası gibi gösterilmez.
-            notice = new PaymentView.Notice(FacesMessage.SEVERITY_WARN,
+            return new PaymentView.Notice(FacesMessage.SEVERITY_WARN,
                     "Rezervasyon iptal edildi ancak iade başlatılamadı: " + exception.getMessage());
         }
-        return new Outcome(reservations.find(owner, reservationId), notice);
     }
 
     /** İade bekleyen rezervasyonun iadesini ister veya yarım kalanı tamamlar. */

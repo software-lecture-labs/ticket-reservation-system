@@ -42,7 +42,8 @@
               <li><span class="seat-box seat-box-taken" aria-hidden="true"></span> Dolu</li>
             </ul>
             <p class="hint seat-note">En fazla 10 koltuk seçebilirsin. Numaralar koltuğun salondaki yerini göstermez.</p>
-            <a class="seat-skip" href="#seat-summary">Koltukları atla, özete geç</a>
+            <!-- Kısayol betikle çalıştığı için not da yalnız betik varken gösterilir. -->
+            <p class="hint" data-seat-keys="true" hidden="hidden">Klavyede: Boşluk ile seç, Enter ile bilgilerine geç.</p>
 
             <ui:repeat value="#{bookingView.seatGroups}" var="group" varStatus="loop">
               <fieldset class="seat-group">
@@ -74,7 +75,7 @@
           </div>
         </ui:fragment>
 
-        <div class="booking-panel" id="seat-summary" tabindex="-1">
+        <div class="booking-panel">
           <ui:fragment rendered="#{bookingView.seatMap}">
             <!-- Özet sunucuda da çizilir; JavaScript seçimi anlık günceller. -->
             <div data-seat-summary="true" data-price="#{bookingView.event.ticketPrice}">

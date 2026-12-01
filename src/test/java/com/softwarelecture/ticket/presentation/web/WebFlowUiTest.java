@@ -115,15 +115,10 @@ class WebFlowUiTest {
         openReservation = null;
         assertTrue(freeSeats(get(ticketPath)).contains(seat), "İade edilen koltuk boşa çıkmadı: " + seat);
 
-        // 10. Hesabım sayfasındaki numarayla iptal de aynı iadeyi yapar.
-        pay(reserve(get(ticketPath), proceed, seat));
+        // 10. Hesabım sayfasında yalnız hesap bilgisi ve çıkış vardır; numarayla iptal formu yoktur.
         Page account = get("/hesabim.xhtml");
-        Page byNumber = submit(account, form(account, "id=\"cancel\""), "Rezervasyonu iptal et",
-                Map.of("cancel:reference", openReservation), List.of());
-        assertContains(byNumber, "iade tamamlandı");
-        assertContains(byNumber, "İade edildi");
-        openReservation = null;
-        assertTrue(freeSeats(get(ticketPath)).contains(seat), "İade edilen koltuk boşa çıkmadı: " + seat);
+        assertContains(account, "Çıkış yap");
+        assertFalse(account.body().contains("cancel:reference"), "Numarayla iptal formu kaldırılmış olmalı");
 
         // 11. Normal kullanıcı yönetim sayfalarına erişemez.
         for (String path : List.of("/yonetim.xhtml", "/yonetim-etkinlik.xhtml")) {
