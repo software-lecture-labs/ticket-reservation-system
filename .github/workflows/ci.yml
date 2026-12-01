@@ -1,3 +1,4 @@
+
 name: Build, quality and application-server tests
 on:
   push:
@@ -22,15 +23,19 @@ jobs:
           cache: maven
       - name: Unit tests, architecture, coverage and static analysis
         run: bash mvnw -B -ntp verify
+      - name: Prepare environment
+        run: cp .env.example .env
+      - name: Database migration tests
+        run: bash scripts/migration_test.sh
       - name: Start PostgreSQL and Payara Micro
-        run: |
-          cp .env.example .env
-          docker compose up -d --build
+        run: docker compose up -d --build
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: REST, concurrency and transaction rollback integration tests
         run: python scripts/smoke_test.py
+      - name: Reporting API integration tests
+        run: python scripts/report_smoke.py
       - name: Collect application logs
         if: always()
         run: docker compose logs --no-color > target/compose.log

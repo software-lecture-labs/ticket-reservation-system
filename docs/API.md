@@ -26,6 +26,7 @@ Taban: `http://localhost:8080/api`. JSON ve UTF-8 kullanılır. Tarihler ISO 860
 | POST | `/reservations/{uuid}/cancel` | `200`, `CANCELLED`, `EXPIRED` veya ödeme iadesi bekleyen `REFUND_PENDING` |
 | POST | `/checkout` | `200`, ödeme durumu; onayda bilet. [Checkout ve iade sözleşmesi](payment-checkout-refund-api.md) |
 | POST | `/refunds` | `200`, iade bekleyen rezervasyonun iade durumu |
+| GET | `/reports?from=...&to=...` | **ADMIN**, `200`, etkinlik doluluk, rezervasyon durumları ve ciro raporu |
 
 Numaralı koltuk isteği için oluşturma gövdesine `"seatNumbers":[1,2]` ekleyin; liste uzunluğu `quantity` ile aynı olmalı ve tekrar içermemelidir. Alan verilmezse sunucu uygun ilk koltukları atar. Yanıtlar `seatNumbers` ve `expiresAt` alanlarını da içerir. `ACTIVE` ödeme bekleyen süreli tutmadır; son tarih etkinlik başlangıcından ileriye geçmez. Ayrıntılı örnekler ve Üye 4 ödeme/iade sözleşmesi: [Rezervasyon modülü](RESERVATIONS.md).
 
@@ -90,6 +91,7 @@ docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 --single-transaction
 | GET /reservations/{uuid} | 401 | Yalnız sahibi | Yalnız sahibi | Yok |
 | POST /reservations/{uuid}/cancel | 401 | Yalnız sahibi | Yalnız sahibi | Gerekli |
 | POST /checkout, POST /refunds | 401 | Yalnız sahibi | Yalnız sahibi | Gerekli |
+| GET /reports | 401 | 403 | İzinli | Yok |
 
 Giriş veya hesap geçişinden sonra aynı çerezle `GET /api/auth/csrf` çağırın. Oluşturma ve iptal POST isteklerinde güncel belirteci `X-CSRF-Token` başlığıyla gönderin. Üye 5, etkin kimliği `/auth/me` üzerinden okur. 401 durumunda giriş ekranına yönlendirir. 403 için hata kodu `CSRF` ise güncel belirteci alır; `FORBIDDEN` ise erişim reddini gösterir.
 
@@ -234,3 +236,197 @@ Ad 1–100, e-posta en fazla 254 karakter, adet 1–10 olmalı; etkinlik kimliğ
 | INTERNAL_ERROR | 500 | Beklenmeyen hata; yanıtta log ile eşleşen referans bulunur |
 
 İstemciye stack trace/SQL/parola döndürülmez. `POST /reservations` henüz idempotency anahtarı desteklemez; ağ tekrarlarında aynı isteği otomatik yineleyen istemci yazılmamalıdır. Checkout için idempotency Üye 4'ün teslim ölçütüdür.
+
+## Raporlama (Üye 6)
+
+Raporlama modülü etkinlik doluluğunu, rezervasyon durumlarını
+ve ödeme/iade işlemlerine göre ciroyu tek bir REST API
+üzerinden sunar.
+
+### Raporlama endpoint'i
+
+```http
+GET /api/reports?from=2026-01-01T00:00:00Z&to=2028-01-01T00:00:00Z
+```
+
+Yalnızca kimliği doğrulanmış ADMIN kullanıcıları erişebilir.
+Endpoint `@ProtectedOperation(adminOnly = true)` ile korunur.
+Başarılı yanıt `Cache-Control: no-store` başlığını taşır.
+GET isteğinde CSRF belirteci gerekmez.
+
+### Tarih aralığı kuralları
+
+| Parametre | Açıklama |
+|---|---|
+| `from` | Zorunlu, başlangıç tarihi |
+| `to` | Zorunlu, bitiş tarihi |
+
+Tarihler ISO-8601 UTC biçiminde gönderilir ve Java `Instant`
+türü ile işlenir.
+
+Başlangıç tarihi bitiş tarihinden küçük olmalıdır.
+Tarih aralığı başlangıç dahil, bitiş hariçtir: `[from, to)`.
+
+| Rapor | Tarih filtresinde kullanılan alan |
+|---|---|
+| Etkinlik doluluk | `events.starts_at` |
+| Rezervasyon | `reservations.created_at` |
+| Tahsil edilen ödeme | `payments.updated_at` |
+| Tamamlanan iade | `refunds.updated_at` |
+
+Eksik, geçersiz, eşit veya ters sıralanmış tarihler
+`400 VALIDATION` yanıtı döndürür.
+
+### Etkinlik doluluk raporu
+
+Etkinliğin mevcut kapasitesi ve kullanılabilir koltuk
+sayısı üzerinden hesaplanır.
+
+- Dolu koltuk = capacity - availableSeats
+- Doluluk oranı (%) = (dolu koltuk / capacity) * 100
+
+Doluluk oranı `BigDecimal` kullanılarak iki ondalık
+basamağa `RoundingMode.HALF_UP` ile yuvarlanır.
+
+Aktif ve pasif etkinlikler belirtilen tarih aralığına
+dahil olduklarında raporlanır.
+
+`ACTIVE`, `CONFIRMED` ve `REFUND_PENDING` durumlarında
+tutulan koltuklar doluluk hesabına yansır.
+İptal veya iade sonucunda serbest bırakılan koltuklar
+doluluk oranını azaltır.
+
+Doluluk raporu geçmiş bir tarihteki stok durumunu değil,
+raporun üretildiği andaki mevcut koltuk durumunu gösterir.
+
+### Rezervasyon raporu
+
+Rezervasyonlar oluşturulma tarihine göre filtrelenir ve
+mevcut durumlarına göre sayılır.
+
+| Alan | Açıklama |
+|---|---|
+| `total` | Toplam rezervasyon sayısı |
+| `active` | Ödeme bekleyen aktif rezervasyonlar |
+| `confirmed` | Onaylanmış rezervasyonlar |
+| `cancelled` | Ödeme yapılmadan iptal edilen rezervasyonlar |
+| `expired` | Süresi dolan rezervasyonlar |
+| `refundPending` | İptal edilmiş, iade bekleyen rezervasyonlar |
+| `refunded` | İadesi tamamlanan rezervasyonlar |
+
+Toplam iptal edilmiş rezervasyon sayısı gerektiğinde
+`cancelled + refundPending + refunded` olarak hesaplanabilir.
+
+Süresi dolmuş rezervasyonlar iptal sayısına dahil edilmez.
+
+Rezervasyon tablosunda ayrı bir iptal zamanı alanı
+bulunmadığından rapor, iptalin gerçekleştiği tarihi değil,
+belirtilen aralıkta oluşturulan rezervasyonların güncel
+durumlarını esas alır.
+
+### Ciro raporu
+
+Parasal hesaplamalarda Java `BigDecimal` kullanılır.
+Para birimi TRY'dir.
+
+Brüt ciro ve iade toplamı iki ondalık basamağa
+`RoundingMode.HALF_UP` ile yuvarlanır.
+
+| Alan | Açıklama |
+|---|---|
+| `grossRevenue` | Tahsil edilen toplam ödeme |
+| `refundedAmount` | Tamamlanan toplam iade |
+| `netRevenue` | Brüt ciro - tamamlanan iade |
+| `currency` | TRY |
+
+Brüt ciro hesabına `APPROVED` ve `COMPENSATION_REQUIRED`
+durumundaki ödemeler dahil edilir.
+
+`PENDING`, `DECLINED` ve `UNKNOWN` durumundaki ödemeler
+tahsil edilmiş ödeme olarak değerlendirilmez.
+
+İade tutarına yalnızca `COMPLETED` durumundaki normal ve
+telafi iadeleri dahil edilir.
+
+Bekleyen, reddedilen, sonucu belirsiz veya sağlayıcı
+tarafından onaylanmış ancak yerel işlemi tamamlanmamış
+iadeler net cirodan düşülmez.
+
+Net ciro = Brüt ciro - Tamamlanan iade tutarı
+
+Ödeme ve iade işlemleri kendi güncellenme tarihleri
+üzerinden ayrı ayrı filtrelenir. Önceki dönemlerde yapılan
+ödemelerin iadeleri mevcut dönemde tamamlanırsa net ciro
+negatif olabilir.
+
+Ücretsiz etkinliklere ait sıfır tutarlı ödeme ve iadeler
+de desteklenir.
+
+Bu rapor uygulama kayıtlarına dayalıdır; harici ödeme
+sağlayıcısının banka mutabakat raporu değildir.
+
+### Örnek başarılı yanıt
+
+```json
+{
+  "from": "2026-01-01T00:00:00Z",
+  "to": "2028-01-01T00:00:00Z",
+  "events": [
+    {
+      "eventId": 1,
+      "title": "Java Konseri",
+      "startsAt": "2027-05-01T18:00:00Z",
+      "active": true,
+      "capacity": 10,
+      "occupiedSeats": 2,
+      "availableSeats": 8,
+      "occupancyRate": 20.00
+    }
+  ],
+  "reservations": {
+    "total": 4,
+    "active": 0,
+    "confirmed": 1,
+    "cancelled": 1,
+    "expired": 0,
+    "refundPending": 1,
+    "refunded": 1
+  },
+  "revenue": {
+    "grossRevenue": 376.50,
+    "refundedAmount": 125.50,
+    "netRevenue": 251.00,
+    "currency": "TRY"
+  }
+}
+```
+
+### HTTP yanıtları
+
+| HTTP | Açıklama |
+|---|---|
+| 200 | Rapor başarıyla oluşturuldu |
+| 400 | Eksik veya geçersiz tarih aralığı |
+| 401 | Kimliği doğrulanmamış kullanıcı |
+| 403 | Yönetici yetkisi bulunmayan kullanıcı |
+
+Belirtilen tarih aralığında kayıt bulunmaması hata değildir.
+Etkinlik listesi boş dizi, rezervasyon sayıları ve parasal
+toplamlar sıfır olarak döndürülür.
+
+### Test ve doğrulama
+
+Raporlama modülü aşağıdaki testlerle doğrulanır:
+
+- `ReportServiceTest.java`: hesaplama ve tarih doğrulama.
+- `JpaReportRepositoryTest.java`: JPQL sorguları ve tarih sınırları.
+- `scripts/report_smoke.py`: gerçek Payara ve PostgreSQL
+  ortamında yetkilendirme, rezervasyon, ödeme, iptal, iade,
+  doluluk ve ciro kontrolleri.
+
+Otomatik API testleri yerelde başarıyla tamamlanmış ve
+GitHub Actions CI yapılandırmasına eklenmiştir.
+
+Gerçek GitHub Actions çalışması henüz doğrulanmamıştır.
+
+Yerel doğrulama sonuçları: [VERIFICATION.md](VERIFICATION.md).
