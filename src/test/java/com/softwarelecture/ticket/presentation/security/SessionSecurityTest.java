@@ -101,17 +101,15 @@ class SessionSecurityTest {
         });
     }
 
-    private static void inject(Object target, String name, Object value) throws ReflectiveOperationException {
+    private static void setContext(Object target, String name, Object value) throws ReflectiveOperationException {
         Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
     }
 
-    private static CurrentAccount account(HttpSession session, Principal principal, String containerRole)
-            throws ReflectiveOperationException {
+    private static CurrentAccount account(HttpSession session, Principal principal, String containerRole) {
         CurrentAccount account = new CurrentAccount();
-        inject(account, "request", request(session, null));
-        inject(account, "security", stub(SecurityContext.class, (proxy, method, args) -> switch (method.getName()) {
+        account.inject(request(session, null), stub(SecurityContext.class, (proxy, method, args) -> switch (method.getName()) {
             case "getCallerPrincipal" -> principal;
             case "isCallerInRole" -> args[0].equals(containerRole);
             default -> throw new AssertionError(method);
@@ -120,7 +118,7 @@ class SessionSecurityTest {
     }
 
     @Test
-    void rejectsMissingOrInconsistentIdentity() throws ReflectiveOperationException {
+    void rejectsMissingOrInconsistentIdentity() {
         UUID id = UUID.randomUUID();
         Principal principal = id::toString;
         HttpSession session = session();
@@ -153,9 +151,10 @@ class SessionSecurityTest {
     private static void authorize(CurrentAccount account, HttpServletRequest request, String operation, String verb)
             throws ReflectiveOperationException {
         AuthorizationFilter filter = new AuthorizationFilter();
-        inject(filter, "account", account);
-        inject(filter, "request", request);
-        inject(filter, "resource", stub(ResourceInfo.class, (proxy, method, args) -> switch (method.getName()) {
+        filter.inject(account);
+        // @Context alanlarını sunucu doldurur; testte yansımayla verilir.
+        setContext(filter, "request", request);
+        setContext(filter, "resource", stub(ResourceInfo.class, (proxy, method, args) -> switch (method.getName()) {
             case "getResourceClass" -> Operations.class;
             case "getResourceMethod" -> Operations.class.getMethod(operation);
             default -> throw new AssertionError(method);

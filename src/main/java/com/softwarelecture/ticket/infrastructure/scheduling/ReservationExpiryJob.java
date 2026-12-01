@@ -12,8 +12,12 @@ import jakarta.inject.Inject;
 @Startup
 @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
 public class ReservationExpiryJob {
-    @Inject
     private ReservationExpiryService expiry;
+
+    @Inject
+    void inject(ReservationExpiryService expiry) {
+        this.expiry = expiry;
+    }
 
     @Schedule(hour = "*", minute = "*", second = "*/10", persistent = false)
     public void releaseExpiredHolds() {

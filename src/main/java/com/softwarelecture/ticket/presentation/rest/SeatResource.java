@@ -16,8 +16,12 @@ import java.util.List;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class SeatResource {
-    @Inject
     private ReservationService reservations;
+
+    @Inject
+    void inject(ReservationService reservations) {
+        this.reservations = reservations;
+    }
 
     @GET
     public List<SeatResponse> list(@PathParam("eventId") @Positive Long eventId) {

@@ -33,8 +33,12 @@ import java.util.List;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class EventResource {
-    @Inject
     private EventService events;
+
+    @Inject
+    void inject(EventService events) {
+        this.events = events;
+    }
 
     /**
      * Gövde, eski sözleşmedeki gibi düz bir dizidir; toplam kayıt sayısı {@code X-Total-Count} başlığındadır.

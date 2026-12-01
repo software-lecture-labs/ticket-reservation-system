@@ -20,8 +20,12 @@ import java.time.format.DateTimeParseException;
 @Produces(MediaType.APPLICATION_JSON)
 public class ReportResource {
 
-    @Inject
     private ReportService reports;
+
+    @Inject
+    void inject(ReportService reports) {
+        this.reports = reports;
+    }
 
     @GET
     @ProtectedOperation(adminOnly = true)
