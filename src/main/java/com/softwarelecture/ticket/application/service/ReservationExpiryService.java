@@ -11,12 +11,16 @@ import java.util.logging.Logger;
 @ApplicationScoped
 public class ReservationExpiryService {
     private static final Logger LOGGER = Logger.getLogger(ReservationExpiryService.class.getName());
-    @Inject
     private ReservationRepository reservations;
-    @Inject
     private ReservationService service;
-    @Inject
     private Clock clock;
+
+    @Inject
+    void inject(ReservationRepository reservations, ReservationService service, Clock clock) {
+        this.reservations = reservations;
+        this.service = service;
+        this.clock = clock;
+    }
 
     public void sweep() {
         for (UUID id : reservations.findDueIds(clock.instant(), 100)) {

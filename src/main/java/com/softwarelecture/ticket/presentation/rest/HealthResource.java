@@ -13,8 +13,12 @@ import java.util.Map;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class HealthResource {
-    @Inject
     private EventService events;
+
+    @Inject
+    void inject(EventService events) {
+        this.events = events;
+    }
 
     @GET
     public Map<String, String> health() {

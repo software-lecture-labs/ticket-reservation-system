@@ -13,10 +13,14 @@ import java.security.Principal;
 @RequestScoped
 public class CurrentAccount {
     public static final String SESSION_KEY = RegisteredUser.class.getName();
-    @Inject
     private HttpServletRequest request;
-    @Inject
     private SecurityContext security;
+
+    @Inject
+    void inject(HttpServletRequest request, SecurityContext security) {
+        this.request = request;
+        this.security = security;
+    }
 
     public RegisteredUser require() {
         HttpSession session = request.getSession(false);

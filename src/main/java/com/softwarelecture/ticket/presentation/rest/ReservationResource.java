@@ -33,10 +33,14 @@ import java.util.UUID;
 @RequestScoped
 @Produces(MediaType.APPLICATION_JSON)
 public class ReservationResource {
-    @Inject
     private ReservationService reservations;
-    @Inject
     private CurrentAccount account;
+
+    @Inject
+    void inject(ReservationService reservations, CurrentAccount account) {
+        this.reservations = reservations;
+        this.account = account;
+    }
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)

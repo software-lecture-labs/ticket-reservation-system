@@ -8,6 +8,7 @@ import com.softwarelecture.ticket.presentation.rest.dto.UserResponse;
 import com.softwarelecture.ticket.presentation.security.SessionAuthentication.VerifiedIdentity;
 import com.softwarelecture.ticket.presentation.security.SessionCsrf;
 import com.softwarelecture.ticket.presentation.security.CurrentAccount;
+import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.security.enterprise.AuthenticationStatus;
 import jakarta.security.enterprise.SecurityContext;
@@ -28,15 +29,20 @@ import java.util.Map;
 import java.util.Optional;
 
 @Path("/auth")
+@RequestScoped
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 public class AuthResource {
-    @Inject
     private CurrentAccount account;
-    @Inject
     private SecurityContext security;
-    @Inject
     private IdentityService identity;
+
+    @Inject
+    void inject(CurrentAccount account, SecurityContext security, IdentityService identity) {
+        this.account = account;
+        this.security = security;
+        this.identity = identity;
+    }
 
     @GET
     @Path("/csrf")
