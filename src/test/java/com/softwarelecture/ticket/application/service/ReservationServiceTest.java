@@ -24,8 +24,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,10 +64,21 @@ class ReservationServiceTest {
     }
 
     @Test
-    void createsReservationUsingServerPriceAndInventory() {
-        Reservation result = service.create(owner, command(2));
-        assertEquals(new BigDecimal("300.00"), result.getTotalPrice());
+    void createUsesTheServerPrice() {
+        assertEquals(new BigDecimal("300.00"), service.create(owner, command(2)).getTotalPrice());
+    }
+
+    @Test
+    void createTakesSeatsFromTheInventory() {
+        service.create(owner, command(2));
+
         assertEquals(3, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void ownerCanFindTheCreatedReservation() {
+        Reservation result = service.create(owner, command(2));
+
         assertEquals(result, service.find(owner, result.getId()));
     }
 
@@ -77,17 +92,28 @@ class ReservationServiceTest {
     @Test
     void missingEventDoesNotCreateReservation() {
         events.event = null;
+
         DomainException error = assertThrows(DomainException.class, () -> service.create(owner, command(1)));
+
         assertEquals(DomainException.Kind.NOT_FOUND, error.getKind());
         assertTrue(reservations.values.isEmpty());
     }
 
     @Test
-    void cancellationReturnsSeatsOnlyOnce() {
+    void cancellationReturnsTheSeats() {
+        Reservation reservation = service.create(owner, command(2));
+
+        service.cancel(owner, reservation.getId());
+
+        assertEquals(ReservationStatus.CANCELLED, reservation.getStatus());
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void secondCancellationIsRejectedWithoutReturningSeatsAgain() {
         Reservation reservation = service.create(owner, command(2));
         service.cancel(owner, reservation.getId());
-        assertEquals(5, events.event.getAvailableSeats());
-        assertEquals(ReservationStatus.CANCELLED, reservation.getStatus());
+
         assertThrows(DomainException.class, () -> service.cancel(owner, reservation.getId()));
         assertEquals(5, events.event.getAvailableSeats());
     }
@@ -95,24 +121,44 @@ class ReservationServiceTest {
     @Test
     void missingReservationReturnsNotFound() {
         UUID id = UUID.randomUUID();
+
         assertEquals(DomainException.Kind.NOT_FOUND,
                 assertThrows(DomainException.class, () -> service.find(owner, id)).getKind());
     }
 
     @Test
-    void nullCommandOrEventIdIsRejected() {
+    void nullCommandIsRejected() {
         assertThrows(DomainException.class, () -> service.create(owner, null));
-        assertThrows(DomainException.class, () -> service.create(owner, new CreateReservation(null, "Ada", "ada@example.com", 1)));
         assertTrue(reservations.values.isEmpty());
     }
 
     @Test
-    void onlyOwnerCanReadOrCancel() {
+    void missingEventIdIsRejected() {
+        CreateReservation command = new CreateReservation(null, "Ada", "ada@example.com", 1);
+
+        assertThrows(DomainException.class, () -> service.create(owner, command));
+        assertTrue(reservations.values.isEmpty());
+    }
+
+    @Test
+    void reservationBelongsToItsCreator() {
+        assertEquals(owner, service.create(owner, command(2)).getUserId());
+    }
+
+    @Test
+    void strangerCannotReadAReservation() {
         Reservation result = service.create(owner, command(2));
         UUID stranger = UUID.randomUUID();
-        assertEquals(owner, result.getUserId());
+
         assertEquals(DomainException.Kind.FORBIDDEN,
                 assertThrows(DomainException.class, () -> service.find(stranger, result.getId())).getKind());
+    }
+
+    @Test
+    void strangerCannotCancelAReservation() {
+        Reservation result = service.create(owner, command(2));
+        UUID stranger = UUID.randomUUID();
+
         assertEquals(DomainException.Kind.FORBIDDEN,
                 assertThrows(DomainException.class, () -> service.cancel(stranger, result.getId())).getKind());
         assertEquals(ReservationStatus.ACTIVE, result.getStatus());
@@ -120,91 +166,176 @@ class ReservationServiceTest {
     }
 
     @Test
-    void legacyReservationIsInaccessibleEvenWithMatchingContactEmail() throws ReflectiveOperationException {
-        Reservation legacy = service.create(owner, command(1));
-        Field ownerField = Reservation.class.getDeclaredField("userId");
-        ownerField.setAccessible(true);
-        ownerField.set(legacy, null);
+    void legacyReservationCannotBeReadEvenWithMatchingContactEmail() throws ReflectiveOperationException {
+        Reservation legacy = legacyReservation();
+
         assertEquals(DomainException.Kind.FORBIDDEN,
                 assertThrows(DomainException.class, () -> service.find(owner, legacy.getId())).getKind());
+    }
+
+    @Test
+    void legacyReservationCannotBeCancelledEvenWithMatchingContactEmail() throws ReflectiveOperationException {
+        Reservation legacy = legacyReservation();
+
         assertEquals(DomainException.Kind.FORBIDDEN,
                 assertThrows(DomainException.class, () -> service.cancel(owner, legacy.getId())).getKind());
         assertEquals(ReservationStatus.ACTIVE, legacy.getStatus());
     }
 
     @Test
-    void anonymousCallerCannotCreateReadOrCancel() {
-        UUID id = UUID.randomUUID();
+    void anonymousCallerCannotCreate() {
         assertEquals(DomainException.Kind.UNAUTHENTICATED,
                 assertThrows(DomainException.class, () -> service.create(null, command(1))).getKind());
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void anonymousCallerCannotRead() {
+        UUID id = UUID.randomUUID();
+
         assertThrows(DomainException.class, () -> service.find(null, id));
+    }
+
+    @Test
+    void anonymousCallerCannotCancel() {
+        UUID id = UUID.randomUUID();
+
         assertThrows(DomainException.class, () -> service.cancel(null, id));
         assertEquals(5, events.event.getAvailableSeats());
     }
 
     @Test
-    void chosenSeatsAreExclusiveAndCanBeReusedAfterCancellation() {
-        Reservation first = service.create(owner, new CreateReservation(1L, "Ada", "ada@example.com", 2, List.of(3, 1)));
-        assertEquals(List.of(1, 3), first.getSeatNumbers());
-        DomainException occupied = assertThrows(DomainException.class, () -> service.create(owner,
-                new CreateReservation(1L, "Ada", "ada@example.com", 1, List.of(3))));
+    void chosenSeatsAreReservedInOrder() {
+        assertEquals(List.of(1, 3), service.create(owner, seatsCommand(3, 1)).getSeatNumbers());
+    }
+
+    @Test
+    void occupiedSeatCannotBeChosenAgain() {
+        service.create(owner, seatsCommand(3, 1));
+
+        DomainException occupied = assertThrows(DomainException.class, () -> service.create(owner, seatsCommand(3)));
+
         assertEquals(DomainException.Kind.CONFLICT, occupied.getKind());
         assertEquals(3, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void cancelledSeatCanBeChosenAgain() {
+        Reservation first = service.create(owner, seatsCommand(3, 1));
         service.cancel(owner, first.getId());
-        Reservation second = service.create(owner, new CreateReservation(1L, "Ada", "ada@example.com", 1, List.of(3)));
+
+        Reservation second = service.create(owner, seatsCommand(3));
+
         assertEquals(List.of(3), second.getSeatNumbers());
-        assertEquals(List.of(1, 3), first.getSeatNumbers());
         assertEquals(4, events.event.getAvailableSeats());
     }
 
     @Test
-    void invalidSeatSelectionDoesNotChangeInventory() {
-        for (List<Integer> selection : List.of(List.of(1, 1), List.of(0, 2), List.of(1), List.of(1, 99))) {
-            assertEquals(DomainException.Kind.VALIDATION, assertThrows(DomainException.class,
-                    () -> service.create(owner, new CreateReservation(1L, "Ada", "ada@example.com", 2, selection))).getKind());
-        }
+    void cancelledReservationKeepsItsSeatHistory() {
+        Reservation first = service.create(owner, seatsCommand(3, 1));
+        service.cancel(owner, first.getId());
+        service.create(owner, seatsCommand(3));
+
+        assertEquals(List.of(1, 3), first.getSeatNumbers());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidSeatSelections")
+    void invalidSeatSelectionDoesNotChangeInventory(List<Integer> selection) {
+        CreateReservation command = new CreateReservation(1L, "Ada", "ada@example.com", 2, selection);
+
+        assertEquals(DomainException.Kind.VALIDATION,
+                assertThrows(DomainException.class, () -> service.create(owner, command)).getKind());
         assertEquals(5, events.event.getAvailableSeats());
         assertTrue(reservations.values.isEmpty());
     }
 
+    static Stream<List<Integer>> invalidSeatSelections() {
+        return Stream.of(List.of(1, 1), List.of(0, 2), List.of(1), List.of(1, 99));
+    }
+
     @Test
     void automaticSelectionSkipsOccupiedSeats() {
-        service.create(owner, new CreateReservation(1L, "Ada", "ada@example.com", 1, List.of(1)));
+        service.create(owner, seatsCommand(1));
+
         assertEquals(List.of(2, 3), service.create(owner, command(2)).getSeatNumbers());
     }
 
     @Test
-    void paginatesOnlyTheCurrentOwnersReservations() {
-        Reservation first = service.create(owner, command(1));
-        clock.advance(Duration.ofSeconds(1));
-        Reservation newest = service.create(owner, command(1));
-        service.create(UUID.randomUUID(), command(1));
+    void firstPageHoldsTheNewestOfTheOwnersReservations() {
+        Reservation newest = twoOwnReservationsAndOneForeign().get(1);
+
         var page = service.listMine(owner, 0, 1);
+
         assertEquals(2, page.totalElements());
         assertEquals(List.of(newest), page.items());
+    }
+
+    @Test
+    void secondPageHoldsTheOlderReservation() {
+        Reservation first = twoOwnReservationsAndOneForeign().get(0);
+
         assertEquals(List.of(first), service.listMine(owner, 1, 1).items());
+    }
+
+    @Test
+    void pageAfterTheLastIsEmpty() {
+        twoOwnReservationsAndOneForeign();
+
         assertTrue(service.listMine(owner, 2, 1).items().isEmpty());
+    }
+
+    @Test
+    void pageItemsCannotBeModified() {
+        twoOwnReservationsAndOneForeign();
+        var page = service.listMine(owner, 0, 1);
+
         assertThrows(UnsupportedOperationException.class, () -> page.items().clear());
     }
 
     @Test
-    void rejectsInvalidOrAnonymousPagination() {
+    void anonymousCallerCannotListReservations() {
         assertThrows(DomainException.class, () -> service.listMine(null, 0, 20));
-        assertThrows(DomainException.class, () -> service.listMine(owner, -1, 20));
-        assertThrows(DomainException.class, () -> service.listMine(owner, 0, 0));
-        assertThrows(DomainException.class, () -> service.listMine(owner, 0, 101));
-        assertThrows(DomainException.class, () -> service.listMine(owner, Integer.MAX_VALUE, 100));
+    }
+
+    @ParameterizedTest(name = "sayfa {0}, boyut {1}")
+    @CsvSource({"-1, 20", "0, 0", "0, 101", "2147483647, 100"})
+    void rejectsInvalidPagination(int page, int size) {
+        assertThrows(DomainException.class, () -> service.listMine(owner, page, size));
     }
 
     @Test
-    void expiryAtTheDeadlineRestoresSeatsExactlyOnce() {
+    void holdLastsFifteenMinutes() {
+        assertEquals(NOW.plus(Duration.ofMinutes(15)), service.create(owner, command(2)).getExpiresAt());
+    }
+
+    @Test
+    void holdExpiresAtTheDeadlineAndRestoresSeats() {
         Reservation result = service.create(owner, command(2));
-        assertEquals(NOW.plus(Duration.ofMinutes(15)), result.getExpiresAt());
         clock.advance(Duration.ofMinutes(15));
+
         assertTrue(service.expire(result.getId()));
-        assertFalse(service.expire(result.getId()));
         assertEquals(ReservationStatus.EXPIRED, result.getStatus());
         assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void expiryRestoresSeatsOnlyOnce() {
+        Reservation result = service.create(owner, command(2));
+        clock.advance(Duration.ofMinutes(15));
+        service.expire(result.getId());
+
+        assertFalse(service.expire(result.getId()));
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void expiredReservationKeepsItsSeatNumbersButFreesTheSeats() {
+        Reservation result = service.create(owner, command(2));
+        clock.advance(Duration.ofMinutes(15));
+
+        service.expire(result.getId());
+
         assertEquals(List.of(1, 2), result.getSeatNumbers());
         assertTrue(service.listSeats(1L).stream().allMatch(EventSeat::isAvailable));
     }
@@ -213,7 +344,9 @@ class ReservationServiceTest {
     void newBookingReclaimsExpiredSeatsWithoutWaitingForTheScheduler() {
         Reservation previous = service.create(owner, command(5));
         clock.advance(Duration.ofMinutes(16));
+
         Reservation next = service.create(owner, command(5));
+
         assertEquals(ReservationStatus.EXPIRED, previous.getStatus());
         assertEquals(List.of(1, 2, 3, 4, 5), next.getSeatNumbers());
         assertEquals(0, events.event.getAvailableSeats());
@@ -223,54 +356,149 @@ class ReservationServiceTest {
     void anExpiredCancellationCommitsExpiryInsteadOfThrowingAfterInventoryChanges() {
         Reservation result = service.create(owner, command(1));
         clock.advance(Duration.ofMinutes(15));
+
         assertEquals(ReservationStatus.EXPIRED, service.cancel(owner, result.getId()).getStatus());
         assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void expiredReservationCannotBeCancelledAgain() {
+        Reservation result = service.create(owner, command(1));
+        clock.advance(Duration.ofMinutes(15));
+        service.cancel(owner, result.getId());
+
         assertThrows(DomainException.class, () -> service.cancel(owner, result.getId()));
     }
 
     @Test
-    void holdsEndAtEventStartAndCanBeExpiredAfterTheEventStarts() throws ReflectiveOperationException {
-        Field start = Event.class.getDeclaredField("startsAt");
-        start.setAccessible(true);
-        start.set(events.event, NOW.plusSeconds(60));
+    void holdEndsAtEventStart() throws ReflectiveOperationException {
+        eventStartsIn60Seconds();
+
+        assertEquals(NOW.plusSeconds(60), service.create(owner, command(1)).getExpiresAt());
+    }
+
+    @Test
+    void holdCanBeExpiredAfterTheEventStarts() throws ReflectiveOperationException {
+        eventStartsIn60Seconds();
         Reservation result = service.create(owner, command(1));
-        assertEquals(NOW.plusSeconds(60), result.getExpiresAt());
         clock.advance(Duration.ofSeconds(60));
+
         assertTrue(service.expire(result.getId()));
         assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void startedEventCannotBeReserved() throws ReflectiveOperationException {
+        eventStartsIn60Seconds();
+        clock.advance(Duration.ofSeconds(60));
+
         assertThrows(DomainException.class, () -> service.create(owner, command(1)));
     }
 
     @Test
-    void paidCancellationWaitsForRefundAndDuplicateCallbacksDoNotReleaseTwice() {
+    void repeatedPaymentCallbackConfirmsTheReservationOnce() {
         Reservation result = service.create(owner, command(2));
+
         service.confirmPayment(result.getId(), "payment-1", new BigDecimal("300.00"));
         service.confirmPayment(result.getId(), "payment-1", new BigDecimal("300.0"));
+
         assertEquals(ReservationStatus.CONFIRMED, result.getStatus());
+    }
+
+    @Test
+    void confirmedReservationDoesNotExpire() {
+        Reservation result = paid();
+
         assertFalse(service.expire(result.getId()));
+    }
+
+    @Test
+    void cancellingAPaidReservationWaitsForTheRefund() {
+        Reservation result = paid();
+
         assertEquals(ReservationStatus.REFUND_PENDING, service.cancel(owner, result.getId()).getStatus());
         assertEquals(3, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void reservationAwaitingRefundCannotBeCancelledAgain() {
+        Reservation result = paidAndCancelled();
+
         assertThrows(DomainException.class, () -> service.cancel(owner, result.getId()));
+    }
+
+    @Test
+    void refundForAnotherPaymentIsRejected() {
+        Reservation result = paidAndCancelled();
+
         assertThrows(DomainException.class, () -> service.completeRefund(result.getId(), "wrong-payment"));
+    }
+
+    @Test
+    void reservationAwaitingRefundDoesNotExpire() {
+        Reservation result = paidAndCancelled();
         clock.advance(Duration.ofHours(2));
+
         assertFalse(service.expire(result.getId()));
+    }
+
+    @Test
+    void completedRefundReturnsTheSeats() {
+        Reservation result = paidAndCancelled();
+
         service.completeRefund(result.getId(), "payment-1");
-        service.completeRefund(result.getId(), "payment-1");
-        service.confirmPayment(result.getId(), "payment-1", new BigDecimal("300.00"));
+
         assertEquals(ReservationStatus.REFUNDED, result.getStatus());
         assertEquals(5, events.event.getAvailableSeats());
     }
 
     @Test
-    void lateOrIncorrectPaymentCannotReviveAHold() {
+    void duplicateRefundCallbackDoesNotReleaseSeatsTwice() {
+        Reservation result = paidAndCancelled();
+        service.completeRefund(result.getId(), "payment-1");
+
+        service.completeRefund(result.getId(), "payment-1");
+
+        assertEquals(ReservationStatus.REFUNDED, result.getStatus());
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void latePaymentCallbackAfterTheRefundChangesNothing() {
+        Reservation result = paidAndCancelled();
+        service.completeRefund(result.getId(), "payment-1");
+
+        service.confirmPayment(result.getId(), "payment-1", new BigDecimal("300.00"));
+
+        assertEquals(ReservationStatus.REFUNDED, result.getStatus());
+        assertEquals(5, events.event.getAvailableSeats());
+    }
+
+    @Test
+    void paymentWithTheWrongAmountIsRejected() {
         Reservation result = service.create(owner, command(1));
+
         assertEquals(DomainException.Kind.VALIDATION, assertThrows(DomainException.class,
                 () -> service.confirmPayment(result.getId(), "payment", BigDecimal.ONE)).getKind());
+    }
+
+    @Test
+    void paymentAfterTheDeadlineIsRejected() {
+        Reservation result = service.create(owner, command(1));
         clock.advance(Duration.ofMinutes(15));
+
         assertEquals(DomainException.Kind.CONFLICT, assertThrows(DomainException.class,
                 () -> service.confirmPayment(result.getId(), "payment", new BigDecimal("150.00"))).getKind());
+    }
+
+    @Test
+    void paymentCannotReviveAnExpiredHold() {
+        Reservation result = service.create(owner, command(1));
+        clock.advance(Duration.ofMinutes(15));
         service.expire(result.getId());
-        assertThrows(DomainException.class, () -> service.confirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
+
+        assertThrows(DomainException.class,
+                () -> service.confirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
         assertEquals(5, events.event.getAvailableSeats());
     }
 
@@ -281,6 +509,13 @@ class ReservationServiceTest {
         assertTrue(service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
         assertTrue(service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("150.00")));
         assertEquals(ReservationStatus.CONFIRMED, result.getStatus());
+    }
+
+    @Test
+    void paymentModuleCannotConfirmWithAnotherPayment() {
+        Reservation result = service.create(owner, command(1));
+        service.tryConfirmPayment(result.getId(), "payment", new BigDecimal("150.00"));
+
         assertFalse(service.tryConfirmPayment(result.getId(), "other-payment", new BigDecimal("150.00")));
         assertEquals(4, events.event.getAvailableSeats());
     }
@@ -310,9 +545,49 @@ class ReservationServiceTest {
         Reservation result = service.create(owner, command(1));
         service.confirmPayment(result.getId(), "payment", new BigDecimal("150.00"));
         clock.advance(Duration.ofHours(1));
+
         assertThrows(DomainException.class, () -> service.cancel(owner, result.getId()));
         assertEquals(ReservationStatus.CONFIRMED, result.getStatus());
         assertEquals(4, events.event.getAvailableSeats());
+    }
+
+    private CreateReservation seatsCommand(Integer... numbers) {
+        return new CreateReservation(1L, "Ada", "ada@example.com", numbers.length, List.of(numbers));
+    }
+
+    /** Sahibin bir saniye arayla iki kaydı ve başka bir kullanıcının bir kaydı; dönen liste eskiden yeniye. */
+    private List<Reservation> twoOwnReservationsAndOneForeign() {
+        Reservation first = service.create(owner, command(1));
+        clock.advance(Duration.ofSeconds(1));
+        Reservation newest = service.create(owner, command(1));
+        service.create(UUID.randomUUID(), command(1));
+        return List.of(first, newest);
+    }
+
+    private Reservation legacyReservation() throws ReflectiveOperationException {
+        Reservation legacy = service.create(owner, command(1));
+        Field ownerField = Reservation.class.getDeclaredField("userId");
+        ownerField.setAccessible(true);
+        ownerField.set(legacy, null);
+        return legacy;
+    }
+
+    private void eventStartsIn60Seconds() throws ReflectiveOperationException {
+        Field start = Event.class.getDeclaredField("startsAt");
+        start.setAccessible(true);
+        start.set(events.event, NOW.plusSeconds(60));
+    }
+
+    private Reservation paid() {
+        Reservation result = service.create(owner, command(2));
+        service.confirmPayment(result.getId(), "payment-1", new BigDecimal("300.00"));
+        return result;
+    }
+
+    private Reservation paidAndCancelled() {
+        Reservation result = paid();
+        service.cancel(owner, result.getId());
+        return result;
     }
 
     private static class MemoryEvents implements EventRepository {

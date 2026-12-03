@@ -15,9 +15,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 
@@ -35,14 +37,20 @@ class CheckoutServiceTest {
     private static final String KEY = "checkout-key";
 
     @Test
-    void callsProviderOnlyForNewAttemptAndReplaysDecline() {
-        Scenario scenario = new Scenario(new PaymentGateway.Result(PaymentGateway.Outcome.DECLINED, null));
+    void declineFromTheProviderIsRecorded() {
+        Scenario scenario = new Scenario(decline());
 
+        assertEquals(PaymentStatus.DECLINED, scenario.checkout().status());
+        assertEquals(decline(), scenario.recorded);
+    }
+
+    @Test
+    void replayOfADeclineReturnsTheSameAttemptWithoutCharging() {
+        Scenario scenario = new Scenario(decline());
         CheckoutResult initial = scenario.checkout();
+
         CheckoutResult replay = scenario.checkout();
 
-        assertEquals(PaymentStatus.DECLINED, initial.status());
-        assertEquals(new PaymentGateway.Result(PaymentGateway.Outcome.DECLINED, null), scenario.recorded);
         assertEquals(initial.paymentId(), replay.paymentId());
         assertEquals(initial.status(), replay.status());
         assertFalse(replay.newAttempt());
@@ -50,28 +58,38 @@ class CheckoutServiceTest {
     }
 
     @Test
-    void recordsUnavailableAndThrownProviderCallsAsUnknown() {
-        var unavailable = new PaymentGateway.Result(PaymentGateway.Outcome.UNAVAILABLE, null);
-        Scenario outage = new Scenario(unavailable);
-        assertEquals(PaymentStatus.UNKNOWN, outage.checkout().status());
-        assertEquals(unavailable, outage.recorded);
+    void unavailableProviderIsRecordedAsUnknown() {
+        Scenario scenario = new Scenario(unavailable());
 
-        Scenario ambiguous = new Scenario(null);
-        ambiguous.providerFailure = new IllegalStateException("No provider response");
-        assertEquals(PaymentStatus.UNKNOWN, ambiguous.checkout().status());
-        assertEquals(unavailable, ambiguous.recorded);
-        assertEquals(1, ambiguous.charges);
+        assertEquals(PaymentStatus.UNKNOWN, scenario.checkout().status());
+        assertEquals(unavailable(), scenario.recorded);
     }
 
     @Test
-    void recordsMissingProviderResultAsUnknownAndDoesNotRechargeOnReplay() {
+    void providerCallThatThrowsIsRecordedAsUnknown() {
+        Scenario scenario = new Scenario(null);
+        scenario.providerFailure = new IllegalStateException("No provider response");
+
+        assertEquals(PaymentStatus.UNKNOWN, scenario.checkout().status());
+        assertEquals(unavailable(), scenario.recorded);
+        assertEquals(1, scenario.charges);
+    }
+
+    @Test
+    void missingProviderResultIsRecordedAsUnknown() {
         Scenario scenario = new Scenario(null);
 
+        assertEquals(PaymentStatus.UNKNOWN, scenario.checkout().status());
+        assertEquals(unavailable(), scenario.recorded);
+    }
+
+    @Test
+    void replayOfAnUnknownResultDoesNotRecharge() {
+        Scenario scenario = new Scenario(null);
         CheckoutResult initial = scenario.checkout();
+
         CheckoutResult replay = scenario.checkout();
 
-        assertEquals(PaymentStatus.UNKNOWN, initial.status());
-        assertEquals(new PaymentGateway.Result(PaymentGateway.Outcome.UNAVAILABLE, null), scenario.recorded);
         assertEquals(initial.paymentId(), replay.paymentId());
         assertEquals(PaymentStatus.UNKNOWN, replay.status());
         assertFalse(replay.newAttempt());
@@ -100,13 +118,22 @@ class CheckoutServiceTest {
     }
 
     @Test
-    void chargeThatCannotBeSettledRequestsCompensationOnEveryReplayWithoutRecharging() {
+    void chargeThatCannotBeSettledRequiresCompensationAndGivesNoTicket() {
         Scenario scenario = new Scenario(approval());
 
         CheckoutResult result = scenario.checkout();
+
         assertEquals(approval(), scenario.recorded);
         assertEquals(PaymentStatus.COMPENSATION_REQUIRED, result.status());
         assertTrue(result.ticket().isEmpty());
+        assertEquals(1, scenario.compensations);
+    }
+
+    @Test
+    void replayOfAnUnsettledChargeRequestsCompensationAgainWithoutRecharging() {
+        Scenario scenario = new Scenario(approval());
+        scenario.checkout();
+
         assertEquals(PaymentStatus.COMPENSATION_REQUIRED, scenario.checkout().status());
         assertEquals(2, scenario.compensations);
         assertEquals(1, scenario.charges);
@@ -132,23 +159,37 @@ class CheckoutServiceTest {
     }
 
     @Test
-    void resultWriteFailurePropagatesAndPendingReplayDoesNotRecharge() {
-        Scenario scenario = new Scenario(approval());
-        scenario.writeFailure = new PersistenceException("Result write failed");
-        scenario.fallbackFailure = new PersistenceException("Database unavailable");
+    void resultWriteFailurePropagatesWhenTheFallbackAlsoFails() {
+        Scenario scenario = unwritableApproval();
 
         assertSame(scenario.writeFailure, assertThrows(PersistenceException.class, scenario::checkout));
         assertEquals(approval(), scenario.recorded);
+        assertEquals(0, scenario.compensations);
+    }
+
+    @Test
+    void pendingReplayAfterAWriteFailureDoesNotRecharge() {
+        Scenario scenario = unwritableApproval();
+        assertThrows(PersistenceException.class, scenario::checkout);
+
         CheckoutResult replay = scenario.checkout();
+
         assertEquals(PaymentStatus.PENDING, replay.status());
         assertTrue(replay.ticket().isEmpty());
         assertEquals(1, scenario.charges);
         assertEquals(0, scenario.compensations);
     }
 
+    private static Scenario unwritableApproval() {
+        Scenario scenario = new Scenario(approval());
+        scenario.writeFailure = new PersistenceException("Result write failed");
+        scenario.fallbackFailure = new PersistenceException("Database unavailable");
+        return scenario;
+    }
+
     @Test
     void writeFailureAfterADeclineDoesNotCompensate() {
-        Scenario scenario = new Scenario(new PaymentGateway.Result(PaymentGateway.Outcome.DECLINED, null));
+        Scenario scenario = new Scenario(decline());
         scenario.writeFailure = new PersistenceException("Result write failed");
 
         assertSame(scenario.writeFailure, assertThrows(PersistenceException.class, scenario::checkout));
@@ -157,6 +198,14 @@ class CheckoutServiceTest {
 
     private static PaymentGateway.Result approval() {
         return new PaymentGateway.Result(PaymentGateway.Outcome.APPROVED, "provider-reference");
+    }
+
+    private static PaymentGateway.Result decline() {
+        return new PaymentGateway.Result(PaymentGateway.Outcome.DECLINED, null);
+    }
+
+    private static PaymentGateway.Result unavailable() {
+        return new PaymentGateway.Result(PaymentGateway.Outcome.UNAVAILABLE, null);
     }
 
     @Test
@@ -210,16 +259,26 @@ class CheckoutServiceTest {
         assertNoRecovery(postgresFailure("23505", "payments_pkey"));
     }
 
-    @Test
-    void propagatesUniqueViolationWhenConstraintNameIsMissing() {
-        assertNoRecovery(postgresFailure("23505", null));
-        assertNoRecovery(new SQLException("Write failed: payments_owner_key_unique", "23505"));
+    @ParameterizedTest
+    @MethodSource("uniqueViolationsWithoutAConstraintName")
+    void propagatesUniqueViolationWhenConstraintNameIsMissing(SQLException failure) {
+        assertNoRecovery(failure);
     }
 
-    @Test
-    void propagatesOtherDatabaseFailuresWithoutRecoveryRead() {
-        assertNoRecovery(postgresFailure("23503", "payments_owner_key_unique"));
-        assertNoRecovery(new SQLException("Write failed without SQLSTATE"));
+    static Stream<SQLException> uniqueViolationsWithoutAConstraintName() {
+        return Stream.of(postgresFailure("23505", null),
+                new SQLException("Write failed: payments_owner_key_unique", "23505"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("otherDatabaseFailures")
+    void propagatesOtherDatabaseFailuresWithoutRecoveryRead(SQLException failure) {
+        assertNoRecovery(failure);
+    }
+
+    static Stream<SQLException> otherDatabaseFailures() {
+        return Stream.of(postgresFailure("23503", "payments_owner_key_unique"),
+                new SQLException("Write failed without SQLSTATE"));
     }
 
     private static void assertNoRecovery(SQLException failure) {

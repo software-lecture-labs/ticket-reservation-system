@@ -24,10 +24,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 
@@ -46,34 +48,49 @@ class RefundServiceTest {
     private static final String CHARGE_REFERENCE = "original-charge-reference";
 
     @Test
-    void callsProviderOnceForNewNormalRefundAndPersistsApprovalReference() {
+    void newNormalRefundIsCompletedWithTheProviderReference() {
         Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+
         RefundResult initial = scenario.request();
-        RefundResult replay = scenario.request();
 
         assertTrue(initial.newAttempt());
         assertEquals(RefundStatus.COMPLETED, initial.status());
         assertEquals(Optional.of("fake-refund-" + initial.refundId()), initial.providerReference());
         assertEquals(initial.providerReference(), Optional.of(scenario.stored.getProviderReference()));
+        assertFalse(scenario.ticket.isValid());
+    }
+
+    @Test
+    void replayOfACompletedRefundDoesNotCallTheProviderAgain() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+        RefundResult initial = scenario.request();
+
+        RefundResult replay = scenario.request();
+
         assertEquals(initial.refundId(), replay.refundId());
         assertEquals(initial.providerReference(), replay.providerReference());
         assertEquals(RefundStatus.COMPLETED, replay.status());
         assertFalse(replay.newAttempt());
         assertEquals(1, scenario.providerCalls);
         assertEquals(1, scenario.completions);
-        assertFalse(scenario.ticket.isValid());
     }
 
     @Test
-    void keepsProviderApprovalWhenLocalCompletionFailsAndFinishesOnReplay() {
+    void failedLocalCompletionKeepsTheProviderApproval() {
         Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
         scenario.completionFailure = new PersistenceException("Seat release failed");
 
-        RefundResult initial = scenario.request();
-        assertEquals(RefundStatus.PROVIDER_APPROVED, initial.status());
+        assertEquals(RefundStatus.PROVIDER_APPROVED, scenario.request().status());
         assertTrue(scenario.ticket.isValid());
+    }
 
+    @Test
+    void replayFinishesALocallyFailedCompletionWithoutCallingTheProvider() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+        scenario.completionFailure = new PersistenceException("Seat release failed");
+        scenario.request();
         scenario.completionFailure = null;
+
         assertEquals(RefundStatus.COMPLETED, scenario.request().status());
         assertFalse(scenario.ticket.isValid());
         assertEquals(1, scenario.providerCalls);
@@ -81,50 +98,81 @@ class RefundServiceTest {
     }
 
     @Test
-    void compensationUsesPersistedRefundIdentityAndNeverResubmitsOnReplay() {
+    void compensationUsesThePersistedRefundIdentity() {
         Scenario scenario = new Scenario(true, PaymentGateway.Outcome.APPROVED);
+
         RefundResult initial = scenario.request();
-        RefundResult replay = scenario.request();
 
         assertEquals(Refund.Type.COMPENSATION, scenario.stored.getType());
         assertEquals(initial.refundId(), scenario.providerOperationId);
-        assertEquals(initial.refundId(), replay.refundId());
-        assertEquals(RefundStatus.COMPLETED, replay.status());
-        assertFalse(replay.newAttempt());
-        assertEquals(1, scenario.providerCalls);
         assertEquals(0, scenario.completions);
     }
 
     @Test
-    void recordsDefinitiveDeclineAndReplaysItWithoutAnotherProviderCall() {
+    void compensationReplayNeverResubmits() {
+        Scenario scenario = new Scenario(true, PaymentGateway.Outcome.APPROVED);
+        RefundResult initial = scenario.request();
+
+        RefundResult replay = scenario.request();
+
+        assertEquals(initial.refundId(), replay.refundId());
+        assertEquals(RefundStatus.COMPLETED, replay.status());
+        assertFalse(replay.newAttempt());
+        assertEquals(1, scenario.providerCalls);
+    }
+
+    @Test
+    void recordsADefinitiveDecline() {
         Scenario scenario = new Scenario(false, PaymentGateway.Outcome.DECLINED);
+
         assertEquals(RefundStatus.DECLINED, scenario.request().status());
+    }
+
+    @Test
+    void replaysADeclineWithoutAnotherProviderCall() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.DECLINED);
+        scenario.request();
+
         assertEquals(RefundStatus.DECLINED, scenario.request().status());
         assertEquals(1, scenario.providerCalls);
     }
 
     @Test
-    void recordsUnavailableAndThrownProviderResponseAsUnknown() {
-        Scenario unavailable = new Scenario(false, PaymentGateway.Outcome.UNAVAILABLE);
-        assertEquals(RefundStatus.UNKNOWN, unavailable.request().status());
-        assertTrue(unavailable.request().providerReference().isEmpty());
-        assertEquals(1, unavailable.providerCalls);
+    void unavailableProviderIsRecordedAsUnknownWithoutAReference() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.UNAVAILABLE);
 
-        Scenario ambiguous = new Scenario(false, PaymentGateway.Outcome.APPROVED);
-        ambiguous.providerFailure = new IllegalStateException("Provider response missing");
-        assertEquals(RefundStatus.UNKNOWN, ambiguous.request().status());
-        assertEquals(1, ambiguous.providerCalls);
+        RefundResult result = scenario.request();
+
+        assertEquals(RefundStatus.UNKNOWN, result.status());
+        assertTrue(result.providerReference().isEmpty());
+        assertEquals(1, scenario.providerCalls);
     }
 
     @Test
-    void recordsMissingProviderResultAsUnknownAndDoesNotResubmitOnReplay() {
+    void providerCallThatThrowsIsRecordedAsUnknown() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+        scenario.providerFailure = new IllegalStateException("Provider response missing");
+
+        assertEquals(RefundStatus.UNKNOWN, scenario.request().status());
+        assertEquals(1, scenario.providerCalls);
+    }
+
+    @Test
+    void missingProviderResultIsRecordedAsUnknown() {
         Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
         scenario.missingProviderResponse = true;
 
+        assertEquals(RefundStatus.UNKNOWN, scenario.request().status());
+    }
+
+    @Test
+    void replayOfAnUnknownRefundDoesNotResubmit() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+        scenario.missingProviderResponse = true;
         RefundResult initial = scenario.request();
+
         RefundResult replay = scenario.request();
 
-        assertEquals(RefundStatus.UNKNOWN, initial.status());
         assertEquals(initial.refundId(), replay.refundId());
         assertEquals(RefundStatus.UNKNOWN, replay.status());
         assertTrue(replay.providerReference().isEmpty());
@@ -159,12 +207,21 @@ class RefundServiceTest {
     }
 
     @Test
-    void propagatesResultWriteFailureAndDoesNotResubmitPendingRefund() {
+    void resultWriteFailurePropagates() {
         Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
         scenario.resultFailure = new PersistenceException("Result write failed");
 
         assertSame(scenario.resultFailure, assertThrows(PersistenceException.class, scenario::request));
+    }
+
+    @Test
+    void pendingRefundIsNotResubmittedAfterAResultWriteFailure() {
+        Scenario scenario = new Scenario(false, PaymentGateway.Outcome.APPROVED);
+        scenario.resultFailure = new PersistenceException("Result write failed");
+        assertThrows(PersistenceException.class, scenario::request);
+
         RefundResult replay = scenario.request();
+
         assertFalse(replay.newAttempt());
         assertEquals(RefundStatus.PENDING, replay.status());
         assertTrue(replay.providerReference().isEmpty());
@@ -204,12 +261,18 @@ class RefundServiceTest {
         assertEquals(0, scenario.providerCalls);
     }
 
-    @Test
-    void propagatesUnrelatedAndUnidentifiedViolationsEvenIfWinnerExists() {
-        assertNoRecovery(postgresFailure("23505", "refunds_pkey"));
-        assertNoRecovery(postgresFailure("23505", null));
-        assertNoRecovery(new SQLException("refunds_requester_key_unique", "23505"));
-        assertNoRecovery(postgresFailure("23503", "refunds_requester_key_unique"));
+    @ParameterizedTest
+    @MethodSource("unrelatedOrUnidentifiedViolations")
+    void propagatesUnrelatedAndUnidentifiedViolationsEvenIfWinnerExists(SQLException failure) {
+        assertNoRecovery(failure);
+    }
+
+    static Stream<SQLException> unrelatedOrUnidentifiedViolations() {
+        return Stream.of(
+                postgresFailure("23505", "refunds_pkey"),
+                postgresFailure("23505", null),
+                new SQLException("refunds_requester_key_unique", "23505"),
+                postgresFailure("23503", "refunds_requester_key_unique"));
     }
 
     @Test

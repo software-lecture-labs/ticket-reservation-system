@@ -37,11 +37,21 @@ class RefundResponseTest {
     }
 
     @Test
-    void rejectsMissingResultIdentityOrStatus() {
+    void rejectsAMissingResult() {
         assertThrows(IllegalArgumentException.class, () -> new RefundResponse(null));
-        assertThrows(IllegalArgumentException.class,
-                () -> new RefundResponse(new RefundResult(null, RefundStatus.PENDING, true, Optional.empty())));
-        assertThrows(IllegalArgumentException.class,
-                () -> new RefundResponse(new RefundResult(REFUND_ID, null, true, Optional.empty())));
+    }
+
+    @Test
+    void rejectsAResultWithoutAnId() {
+        RefundResult result = new RefundResult(null, RefundStatus.PENDING, true, Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> new RefundResponse(result));
+    }
+
+    @Test
+    void rejectsAResultWithoutAStatus() {
+        RefundResult result = new RefundResult(REFUND_ID, null, true, Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> new RefundResponse(result));
     }
 }

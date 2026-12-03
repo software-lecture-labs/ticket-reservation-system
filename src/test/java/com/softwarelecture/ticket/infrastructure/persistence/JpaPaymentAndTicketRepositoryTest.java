@@ -30,21 +30,116 @@ class JpaPaymentAndTicketRepositoryTest {
     private static final String KEY = "checkout-key";
 
     @Test
-    void savesPaymentAndTicketByPersistingAndFlushing() throws ReflectiveOperationException {
+    void savesPaymentByPersistingAndFlushing() throws ReflectiveOperationException {
         Payment payment = payment();
-        Ticket ticket = ticket(payment);
-
         JpaPaymentRepository payments = new JpaPaymentRepository();
+
         assertSave(payments, payment, () -> payments.save(payment));
+    }
+
+    @Test
+    void savesTicketByPersistingAndFlushing() throws ReflectiveOperationException {
+        Ticket ticket = ticket(payment());
         JpaTicketRepository tickets = new JpaTicketRepository();
+
         assertSave(tickets, ticket, () -> tickets.save(ticket));
     }
 
     @Test
-    void findsExistingAndMissingEntitiesById() throws ReflectiveOperationException {
+    void findsAnExistingPaymentById() throws ReflectiveOperationException {
+        Payment payment = payment();
+        JpaPaymentRepository payments = withManager(new JpaPaymentRepository(), findManager(payment, ticket(payment)));
+
+        assertEquals(Optional.of(payment), payments.findById(payment.getId()));
+    }
+
+    @Test
+    void missingPaymentIsEmpty() throws ReflectiveOperationException {
+        Payment payment = payment();
+        JpaPaymentRepository payments = withManager(new JpaPaymentRepository(), findManager(payment, ticket(payment)));
+
+        assertEquals(Optional.empty(), payments.findById(new UUID(0L, 3L)));
+    }
+
+    @Test
+    void findsAnExistingTicketById() throws ReflectiveOperationException {
         Payment payment = payment();
         Ticket ticket = ticket(payment);
-        EntityManager manager = stub(EntityManager.class, (proxy, method, args) -> {
+        JpaTicketRepository tickets = withManager(new JpaTicketRepository(), findManager(payment, ticket));
+
+        assertEquals(Optional.of(ticket), tickets.findById(ticket.getId()));
+    }
+
+    @Test
+    void missingTicketIsEmpty() throws ReflectiveOperationException {
+        Payment payment = payment();
+        JpaTicketRepository tickets = withManager(new JpaTicketRepository(), findManager(payment, ticket(payment)));
+
+        assertEquals(Optional.empty(), tickets.findById(new UUID(0L, 3L)));
+    }
+
+    @Test
+    void lockedReadRequestsAPessimisticWriteLock() throws ReflectiveOperationException {
+        Payment payment = payment();
+        JpaPaymentRepository repository = withManager(new JpaPaymentRepository(), lockManager(payment));
+
+        assertEquals(Optional.of(payment), repository.findByIdForUpdate(payment.getId()));
+    }
+
+    @Test
+    void lockTimeoutIsReportedAsAConflict() throws ReflectiveOperationException {
+        JpaPaymentRepository repository = withManager(new JpaPaymentRepository(), lockManager(payment()));
+        UUID blocked = new UUID(0L, 3L);
+
+        DomainException conflict = assertThrows(DomainException.class, () -> repository.findByIdForUpdate(blocked));
+
+        assertEquals(DomainException.Kind.CONFLICT, conflict.getKind());
+    }
+
+    @Test
+    void findsAPaymentByOwnerAndKey() throws ReflectiveOperationException {
+        Payment payment = payment();
+        JpaPaymentRepository byKey = withManager(new JpaPaymentRepository(), queryManager(Payment.class,
+                "SELECT p FROM Payment p WHERE p.userId = :userId AND p.idempotencyKey = :idempotencyKey",
+                Map.of("userId", USER_ID, "idempotencyKey", KEY), "getSingleResultOrNull", payment));
+
+        assertEquals(Optional.of(payment), byKey.findByUserIdAndIdempotencyKey(USER_ID, KEY));
+    }
+
+    @Test
+    void returnsAllAttemptsOfAReservation() throws ReflectiveOperationException {
+        Payment declined = Payment.create(RESERVATION_ID, USER_ID, "earlier-key", BigDecimal.TEN, NOW);
+        declined.decline(NOW);
+        List<Payment> attempts = List.of(declined, payment());
+        JpaPaymentRepository byReservation = withManager(new JpaPaymentRepository(), queryManager(Payment.class,
+                "SELECT p FROM Payment p WHERE p.reservationId = :reservationId",
+                Map.of("reservationId", RESERVATION_ID), "getResultList", attempts));
+
+        assertEquals(attempts, byReservation.findByReservationId(RESERVATION_ID));
+    }
+
+    @Test
+    void findsATicketByPayment() throws ReflectiveOperationException {
+        Ticket ticket = ticket(payment());
+        JpaTicketRepository byPayment = withManager(new JpaTicketRepository(), queryManager(Ticket.class,
+                "SELECT t FROM Ticket t WHERE t.paymentId = :paymentId",
+                Map.of("paymentId", ticket.getPaymentId()), "getSingleResultOrNull", ticket));
+
+        assertEquals(Optional.of(ticket), byPayment.findByPaymentId(ticket.getPaymentId()));
+    }
+
+    @Test
+    void missingTicketOfAReservationIsEmpty() throws ReflectiveOperationException {
+        JpaTicketRepository byReservation = withManager(new JpaTicketRepository(), queryManager(Ticket.class,
+                "SELECT t FROM Ticket t WHERE t.reservationId = :reservationId",
+                Map.of("reservationId", RESERVATION_ID), "getSingleResultOrNull", null));
+
+        assertEquals(Optional.empty(), byReservation.findByReservationId(RESERVATION_ID));
+    }
+
+    /** Ödeme ve bilet için yalnız iki argümanlı {@code find} çağrısını yanıtlayan sahte yönetici. */
+    private static EntityManager findManager(Payment payment, Ticket ticket) {
+        return stub(EntityManager.class, (proxy, method, args) -> {
             assertEquals("find", method.getName());
             assertEquals(2, args.length);
             if (args[0] == Payment.class) {
@@ -53,19 +148,11 @@ class JpaPaymentAndTicketRepositoryTest {
             assertSame(Ticket.class, args[0]);
             return ticket.getId().equals(args[1]) ? ticket : null;
         });
-        JpaPaymentRepository payments = withManager(new JpaPaymentRepository(), manager);
-        JpaTicketRepository tickets = withManager(new JpaTicketRepository(), manager);
-
-        assertEquals(Optional.of(payment), payments.findById(payment.getId()));
-        assertEquals(Optional.empty(), payments.findById(new UUID(0L, 3L)));
-        assertEquals(Optional.of(ticket), tickets.findById(ticket.getId()));
-        assertEquals(Optional.empty(), tickets.findById(new UUID(0L, 3L)));
     }
 
-    @Test
-    void requestsPessimisticWriteAndTranslatesLockTimeout() throws ReflectiveOperationException {
-        Payment payment = payment();
-        EntityManager manager = stub(EntityManager.class, (proxy, method, args) -> {
+    /** Kilitli okumayı denetler; ödemenin kendisi dışındaki kimlikte kilit zaman aşımı verir. */
+    private static EntityManager lockManager(Payment payment) {
+        return stub(EntityManager.class, (proxy, method, args) -> {
             assertEquals("find", method.getName());
             assertEquals(4, args.length);
             assertSame(Payment.class, args[0]);
@@ -76,43 +163,6 @@ class JpaPaymentAndTicketRepositoryTest {
             }
             throw new LockTimeoutException();
         });
-        JpaPaymentRepository repository = withManager(new JpaPaymentRepository(), manager);
-
-        assertEquals(Optional.of(payment), repository.findByIdForUpdate(payment.getId()));
-        DomainException conflict = assertThrows(DomainException.class,
-                () -> repository.findByIdForUpdate(new UUID(0L, 3L)));
-        assertEquals(DomainException.Kind.CONFLICT, conflict.getKind());
-    }
-
-    @Test
-    void bindsPaymentFiltersAndReturnsAllReservationAttempts() throws ReflectiveOperationException {
-        Payment payment = payment();
-        Payment declined = Payment.create(RESERVATION_ID, USER_ID, "earlier-key", BigDecimal.TEN, NOW);
-        declined.decline(NOW);
-        List<Payment> attempts = List.of(declined, payment);
-        JpaPaymentRepository byKey = withManager(new JpaPaymentRepository(), queryManager(Payment.class,
-                "SELECT p FROM Payment p WHERE p.userId = :userId AND p.idempotencyKey = :idempotencyKey",
-                Map.of("userId", USER_ID, "idempotencyKey", KEY), "getSingleResultOrNull", payment));
-        JpaPaymentRepository byReservation = withManager(new JpaPaymentRepository(), queryManager(Payment.class,
-                "SELECT p FROM Payment p WHERE p.reservationId = :reservationId",
-                Map.of("reservationId", RESERVATION_ID), "getResultList", attempts));
-
-        assertEquals(Optional.of(payment), byKey.findByUserIdAndIdempotencyKey(USER_ID, KEY));
-        assertEquals(attempts, byReservation.findByReservationId(RESERVATION_ID));
-    }
-
-    @Test
-    void bindsTicketFiltersAndMapsMissingTicketToEmptyOptional() throws ReflectiveOperationException {
-        Ticket ticket = ticket(payment());
-        JpaTicketRepository byPayment = withManager(new JpaTicketRepository(), queryManager(Ticket.class,
-                "SELECT t FROM Ticket t WHERE t.paymentId = :paymentId",
-                Map.of("paymentId", ticket.getPaymentId()), "getSingleResultOrNull", ticket));
-        JpaTicketRepository byReservation = withManager(new JpaTicketRepository(), queryManager(Ticket.class,
-                "SELECT t FROM Ticket t WHERE t.reservationId = :reservationId",
-                Map.of("reservationId", RESERVATION_ID), "getSingleResultOrNull", null));
-
-        assertEquals(Optional.of(ticket), byPayment.findByPaymentId(ticket.getPaymentId()));
-        assertEquals(Optional.empty(), byReservation.findByReservationId(RESERVATION_ID));
     }
 
     private static void assertSave(Object repository, Object entity, Runnable save) throws ReflectiveOperationException {

@@ -37,25 +37,66 @@ class IdentityServiceTest {
     });
 
     @Test
-    void registersNormalizedUserWithVerifiableSaltedHash() throws Exception {
-        RegisteredUser first = service.register("  ADA@Example.com  ", PASSWORD);
+    void registrationNormalizesTheEmail() {
+        assertEquals("ada@example.com", service.register("  ADA@Example.com  ", PASSWORD).email());
+    }
+
+    @Test
+    void registrationStoresTheReturnedUser() {
+        RegisteredUser user = service.register("ada@example.com", PASSWORD);
+
+        assertEquals(stored.get(user.email()).getId(), user.id());
+    }
+
+    @Test
+    void newUserGetsTheUserRole() {
+        assertEquals("USER", service.register("ada@example.com", PASSWORD).role());
+    }
+
+    @Test
+    void differentUsersGetDifferentIds() {
+        RegisteredUser first = service.register("ada@example.com", PASSWORD);
         RegisteredUser second = service.register("other@example.com", PASSWORD);
-        assertEquals("ada@example.com", first.email());
-        assertEquals(stored.get(first.email()).getId(), first.id());
+
         assertNotEquals(first.id(), second.id());
-        assertEquals("USER", first.role());
-        String hash = stored.get(first.email()).getPasswordHash();
-        assertFalse(hash.contains(PASSWORD));
-        String[] parts = hash.split(":");
+    }
+
+    @Test
+    void storedHashDoesNotContainThePassword() {
+        service.register("ada@example.com", PASSWORD);
+
+        assertFalse(stored.get("ada@example.com").getPasswordHash().contains(PASSWORD));
+    }
+
+    @Test
+    void storedHashUsesPbkdf2With600000Iterations() {
+        String[] parts = hashParts("ada@example.com");
+
         assertEquals("PBKDF2WithHmacSHA256", parts[0]);
         assertEquals(600_000, Integer.parseInt(parts[1]));
-        assertNotEquals(parts[2], stored.get(second.email()).getPasswordHash().split(":")[2]);
+    }
+
+    @Test
+    void saltIs16Bytes() {
+        assertEquals(16, Base64.getDecoder().decode(hashParts("ada@example.com")[2]).length);
+    }
+
+    @Test
+    void samePasswordGetsADifferentSaltForEachUser() {
+        assertNotEquals(hashParts("ada@example.com")[2], hashParts("other@example.com")[2]);
+    }
+
+    @Test
+    void storedHashMatchesAnIndependentPbkdf2Calculation() throws Exception {
+        String[] parts = hashParts("ada@example.com");
         byte[] salt = Base64.getDecoder().decode(parts[2]);
-        assertEquals(16, salt.length);
         PBEKeySpec spec = new PBEKeySpec(PASSWORD.toCharArray(), salt, Integer.parseInt(parts[1]), 256);
-        assertArrayEquals(Base64.getDecoder().decode(parts[3]),
-                SecretKeyFactory.getInstance(parts[0]).generateSecret(spec).getEncoded());
-        spec.clearPassword();
+        try {
+            assertArrayEquals(Base64.getDecoder().decode(parts[3]),
+                    SecretKeyFactory.getInstance(parts[0]).generateSecret(spec).getEncoded());
+        } finally {
+            spec.clearPassword();
+        }
     }
 
     @ParameterizedTest
@@ -83,12 +124,11 @@ class IdentityServiceTest {
                 assertThrows(DomainException.class, () -> service.register("ada@example.com", password)).getKind());
     }
 
-    @Test
-    void rejectsUnpairedSurrogatesBeforeStoringUser() {
-        for (char surrogate : new char[]{Character.MIN_HIGH_SURROGATE, Character.MIN_LOW_SURROGATE}) {
-            assertEquals(DomainException.Kind.VALIDATION, assertThrows(DomainException.class,
-                    () -> service.register("ada@example.com", PASSWORD + surrogate)).getKind());
-        }
+    @ParameterizedTest
+    @ValueSource(chars = {Character.MIN_HIGH_SURROGATE, Character.MIN_LOW_SURROGATE})
+    void rejectsUnpairedSurrogatesBeforeStoringUser(char surrogate) {
+        assertEquals(DomainException.Kind.VALIDATION, assertThrows(DomainException.class,
+                () -> service.register("ada@example.com", PASSWORD + surrogate)).getKind());
         assertEquals(0, stored.size());
     }
 
@@ -99,23 +139,52 @@ class IdentityServiceTest {
     }
 
     @Test
-    void authenticatesNormalizedEmailAndKeepsFailuresIndistinguishable() {
+    void authenticatesWithANormalizedEmail() {
         RegisteredUser user = service.register("ada@example.com", PASSWORD);
+
         assertEquals(Optional.of(user), service.authenticate(" ADA@EXAMPLE.COM ", PASSWORD));
+    }
+
+    @Test
+    void wrongPasswordGivesNoUser() {
+        RegisteredUser user = service.register("ada@example.com", PASSWORD);
+
         assertEquals(Optional.empty(), service.authenticate(user.email(), PASSWORD + "x"));
+    }
+
+    @Test
+    void unknownEmailGivesNoUserAndCreatesNone() {
+        service.register("ada@example.com", PASSWORD);
+
         assertEquals(Optional.empty(), service.authenticate("missing@example.com", PASSWORD));
         assertEquals(1, stored.size());
     }
 
     @Test
-    void validatesCredentialsBeforeLookup() {
+    void authenticationRequiresAnEmail() {
         assertThrows(DomainException.class, () -> service.authenticate(null, PASSWORD));
+    }
+
+    @Test
+    void authenticationRequiresAPassword() {
         assertThrows(DomainException.class, () -> service.authenticate("ada@example.com", null));
-        assertThrows(DomainException.class, () -> service.authenticate("ada@example.com", PASSWORD + Character.MIN_LOW_SURROGATE));
+    }
+
+    @Test
+    void authenticationRejectsAnUnpairedSurrogate() {
+        String password = PASSWORD + Character.MIN_LOW_SURROGATE;
+
+        assertThrows(DomainException.class, () -> service.authenticate("ada@example.com", password));
     }
 
     @Test
     void rejectsOverlongPassword() {
         assertThrows(DomainException.class, () -> service.register("ada@example.com", "x".repeat(129)));
+    }
+
+    /** Belirtilen adresle kayıt açar ve saklanan özetin "algoritma:tekrar:tuz:özet" parçalarını döndürür. */
+    private String[] hashParts(String email) {
+        service.register(email, PASSWORD);
+        return stored.get(email).getPasswordHash().split(":");
     }
 }

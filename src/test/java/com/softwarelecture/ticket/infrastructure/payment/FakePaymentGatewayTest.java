@@ -6,6 +6,8 @@ import com.softwarelecture.ticket.domain.port.PaymentGateway.Result;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,30 +36,58 @@ class FakePaymentGatewayTest {
         assertEquals(expected, gateway.refund(REFUND_ID, PAYMENT_REFERENCE, AMOUNT));
     }
 
-    @Test
-    void simulatesDeclineAndOutageIndependentlyForEachOperation() {
-        PaymentGateway declinedCharge = new FakePaymentGateway(Outcome.DECLINED, Outcome.UNAVAILABLE);
-        PaymentGateway unavailableCharge = new FakePaymentGateway(Outcome.UNAVAILABLE, Outcome.DECLINED);
+    @ParameterizedTest(name = "ödeme {0}, iade {1}")
+    @CsvSource({"DECLINED, UNAVAILABLE", "UNAVAILABLE, DECLINED"})
+    void simulatesTheConfiguredChargeOutcome(Outcome charge, Outcome refund) {
+        PaymentGateway gateway = new FakePaymentGateway(charge, refund);
 
-        assertEquals(new Result(Outcome.DECLINED, null), declinedCharge.charge(CHARGE_ID, AMOUNT));
-        assertEquals(new Result(Outcome.UNAVAILABLE, null), declinedCharge.refund(REFUND_ID, PAYMENT_REFERENCE, AMOUNT));
-        assertEquals(new Result(Outcome.UNAVAILABLE, null), unavailableCharge.charge(CHARGE_ID, AMOUNT));
-        assertEquals(new Result(Outcome.DECLINED, null), unavailableCharge.refund(REFUND_ID, PAYMENT_REFERENCE, AMOUNT));
+        assertEquals(new Result(charge, null), gateway.charge(CHARGE_ID, AMOUNT));
+    }
+
+    @ParameterizedTest(name = "ödeme {0}, iade {1}")
+    @CsvSource({"DECLINED, UNAVAILABLE", "UNAVAILABLE, DECLINED"})
+    void simulatesTheRefundOutcomeIndependentlyOfTheCharge(Outcome charge, Outcome refund) {
+        PaymentGateway gateway = new FakePaymentGateway(charge, refund);
+
+        assertEquals(new Result(refund, null), gateway.refund(REFUND_ID, PAYMENT_REFERENCE, AMOUNT));
     }
 
     @Test
-    void rejectsMissingOperationDataAndNegativeAmounts() {
+    void chargeRequiresAnOperationId() {
         PaymentGateway gateway = new FakePaymentGateway();
 
         assertThrows(IllegalArgumentException.class, () -> gateway.charge(null, AMOUNT));
+    }
+
+    @Test
+    void chargeRequiresAnAmount() {
+        PaymentGateway gateway = new FakePaymentGateway();
+
         assertThrows(IllegalArgumentException.class, () -> gateway.charge(CHARGE_ID, null));
-        assertThrows(IllegalArgumentException.class, () -> gateway.charge(CHARGE_ID, AMOUNT.negate()));
+    }
+
+    @Test
+    void chargeRejectsANegativeAmount() {
+        PaymentGateway gateway = new FakePaymentGateway();
+        BigDecimal negative = AMOUNT.negate();
+
+        assertThrows(IllegalArgumentException.class, () -> gateway.charge(CHARGE_ID, negative));
+    }
+
+    @Test
+    void refundRequiresThePaymentReference() {
+        PaymentGateway gateway = new FakePaymentGateway();
+
         assertThrows(IllegalArgumentException.class, () -> gateway.refund(REFUND_ID, " ", AMOUNT));
     }
 
     @Test
-    void requiresProviderReferenceOnlyForApprovedResults() {
+    void approvedResultRequiresAProviderReference() {
         assertThrows(IllegalArgumentException.class, () -> new Result(Outcome.APPROVED, null));
+    }
+
+    @Test
+    void unapprovedResultCannotCarryAProviderReference() {
         assertThrows(IllegalArgumentException.class, () -> new Result(Outcome.DECLINED, PAYMENT_REFERENCE));
     }
 }

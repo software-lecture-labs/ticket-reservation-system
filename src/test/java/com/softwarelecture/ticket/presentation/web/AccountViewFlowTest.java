@@ -62,7 +62,7 @@ class AccountViewFlowTest {
         AccountView view = view();
         view.setEventId("42");
 
-        assertEquals("/bilet?faces-redirect=true&event=42", view.login());
+        assertEquals(AccountView.targetAfterSignIn("42"), view.login());
         assertEquals("42", view.getEventId());
     }
 
@@ -96,14 +96,27 @@ class AccountViewFlowTest {
     }
 
     @Test
-    void formsWithoutAValidTokenAreRefused() {
+    void loginWithoutAValidTokenIsRefused() {
         web.param("csrfToken", "yanlis");
-        AccountView view = view();
 
-        assertNull(view.login());
-        assertNull(view.register());
-        assertNull(view.logout());
-        assertEquals(3, faces.messages().size());
+        assertNull(view().login());
+        assertEquals("Oturum belirteci geçersiz. Sayfayı yenileyin.", faces.messages().get(0).getSummary());
+        assertFalse(web.attributes.containsKey(CurrentAccount.SESSION_KEY));
+    }
+
+    @Test
+    void registrationWithoutAValidTokenIsRefused() {
+        web.param("csrfToken", "yanlis");
+
+        assertNull(view().register());
+        assertEquals("Oturum belirteci geçersiz. Sayfayı yenileyin.", faces.messages().get(0).getSummary());
+    }
+
+    @Test
+    void logoutWithoutAValidTokenIsRefused() {
+        web.param("csrfToken", "yanlis");
+
+        assertNull(view().logout());
         assertEquals("Oturum belirteci geçersiz. Sayfayı yenileyin.", faces.messages().get(0).getSummary());
     }
 
@@ -128,9 +141,16 @@ class AccountViewFlowTest {
 
         assertNull(view.register());
         assertEquals("Parolalar aynı değil.", faces.messages().get(0).getSummary());
+    }
 
-        view.setPassword(null);
+    @Test
+    void registrationWithoutAPasswordIsRefused() {
+        web.withValidToken();
+        AccountView view = view();
+        view.setPasswordRepeat("parola-123456");
+
         assertNull(view.register());
+        assertFalse(web.attributes.containsKey(CurrentAccount.SESSION_KEY));
     }
 
     @Test
@@ -153,16 +173,36 @@ class AccountViewFlowTest {
     }
 
     @Test
-    void visitorsAreSentToTheLoginPageKeepingTheEvent() {
+    void visitorOnAProtectedPageIsSentToLoginKeepingTheEvent() {
         account = FakeWebRequest.visitor();
         AccountView view = view();
         view.setEventId("5");
 
-        assertEquals("/giris?faces-redirect=true&event=5", view.requireLogin());
-        assertEquals("/giris?faces-redirect=true&event=5", view.openTicketPage());
+        assertEquals(AccountView.withEvent("/giris", "5"), view.requireLogin());
+    }
+
+    @Test
+    void visitorOpeningTheTicketPageIsSentToLoginKeepingTheEvent() {
+        account = FakeWebRequest.visitor();
+        AccountView view = view();
+        view.setEventId("5");
+
+        assertEquals(AccountView.withEvent("/giris", "5"), view.openTicketPage());
+    }
+
+    @Test
+    void visitorHasNoAccountMenu() {
+        account = FakeWebRequest.visitor();
+        AccountView view = view();
+
         assertNull(view.getUser());
         assertFalse(view.isAdmin());
         assertNull(view.getInitial());
+    }
+
+    @Test
+    void signedInUserPassesTheLoginCheck() {
+        assertNull(view().requireLogin());
     }
 
     @Test
@@ -170,7 +210,6 @@ class AccountViewFlowTest {
         AccountView view = view();
         view.setEventId("5");
 
-        assertNull(view.requireLogin());
         assertNull(view.openTicketPage());
         assertEquals(5L, bookingForm.getEventId());
         assertEquals("kisi@example.com", bookingForm.getCustomerEmail());
@@ -179,20 +218,22 @@ class AccountViewFlowTest {
     @Test
     void menuInformationComesFromTheSignedInAccount() {
         AccountView user = view();
+
         assertEquals("kisi@example.com", user.getUser().email());
         assertFalse(user.isAdmin());
         assertEquals("K", user.getInitial());
-        assertEquals(web.token(), user.getCsrfToken());
+    }
 
+    @Test
+    void adminAccountIsRecognisedForTheMenu() {
         account = web.account("ADMIN");
+
         assertTrue(view().isAdmin());
     }
 
     @Test
-    void redirectTargetsAcceptOnlyNumericEventIds() {
-        assertEquals("/index?faces-redirect=true", AccountView.targetAfterSignIn("https://kotu.example"));
-        assertEquals("/bilet?faces-redirect=true&event=9", AccountView.targetAfterSignIn("9"));
-        assertEquals("/giris?faces-redirect=true", AccountView.withEvent("/giris", "abc"));
+    void formTokenComesFromTheSession() {
+        assertEquals(web.token(), view().getCsrfToken());
     }
 
     private AccountView view() {

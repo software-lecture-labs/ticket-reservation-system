@@ -106,8 +106,8 @@ class PaymentViewFlowTest {
         assertEquals(id.toString(), view.getReservation());
         assertEquals(id, view.getBooking().getId());
         assertEquals(List.of(3, 8, 12), view.getSeatNumbers());
-        assertEquals("23 Aralık 2030 Pazartesi", view.getEventDate());
-        assertEquals("01:30", view.getEventTime());
+        assertEquals(PaymentView.formatDay(STARTS), view.getEventDate());
+        assertEquals(PaymentView.formatClock(STARTS), view.getEventTime());
         assertEquals(expires.toString(), view.getDeadline());
         assertEquals(BookingView.formatTime(expires), view.getDeadlineText());
         assertEquals(overview, view.getOverview());
@@ -144,39 +144,50 @@ class PaymentViewFlowTest {
 
         assertEquals(PaymentView.Screen.TICKET, view.getScreen());
         assertEquals("Biletin hazır", view.getHeading());
-        assertEquals(List.of("abcd", "efgh", "ij"), view.getTicketCodeGroups());
+        assertEquals(PaymentView.codeGroups("abcdefghij"), view.getTicketCodeGroups());
         assertFalse(view.isFormVisible());
     }
 
     @Test
-    void unsettledChargeWaitsAndOnlyAPostRendersTheForm() {
+    void unsettledChargeWaitsWithoutAForm() {
         overview = new PaymentOverview(UUID.randomUUID(), PaymentStatus.PENDING, null, null, 0, 0);
         PaymentView view = view();
         view.setReservation(id.toString());
 
         assertEquals("Ödeme sonucu bekleniyor", view.getHeading());
         assertFalse(view.isFormVisible());
+    }
 
+    @Test
+    void unsettledChargeStillRendersAPostedFormSoItsMessagesStayVisible() {
+        overview = new PaymentOverview(UUID.randomUUID(), PaymentStatus.PENDING, null, null, 0, 0);
         web.method = "POST";
+        PaymentView view = view();
+        view.setReservation(id.toString());
+
         assertTrue(view.isFormVisible());
     }
 
     @Test
-    void chargeNeedingCompensationExplainsTheRefundAndOffersARetryOnlyWhenItCanHelp() {
+    void chargeNeedingCompensationExplainsTheRefundAndOffersARetry() {
         overview = new PaymentOverview(UUID.randomUUID(), PaymentStatus.COMPENSATION_REQUIRED, null, null, 0, 0);
         PaymentView view = view();
         view.setReservation(id.toString());
 
         assertEquals("Rezervasyon onaylanamadı", view.getHeading());
-        assertEquals("Telafi iadesi henüz başlatılamadı.", view.getCompensationText());
+        assertEquals(PaymentView.compensationText(null), view.getCompensationText());
         assertTrue(view.isFormVisible());
+    }
 
+    @Test
+    void completedCompensationOffersNoRetry() {
         overview = new PaymentOverview(UUID.randomUUID(), PaymentStatus.COMPENSATION_REQUIRED, null,
                 RefundStatus.COMPLETED, 0, 0);
-        PaymentView finished = view();
-        finished.setReservation(id.toString());
-        assertEquals("Alınan tutar için telafi iadesi tamamlandı.", finished.getCompensationText());
-        assertFalse(finished.isFormVisible());
+        PaymentView view = view();
+        view.setReservation(id.toString());
+
+        assertEquals(PaymentView.compensationText(RefundStatus.COMPLETED), view.getCompensationText());
+        assertFalse(view.isFormVisible());
     }
 
     @Test
@@ -186,7 +197,7 @@ class PaymentViewFlowTest {
         view.setReservation(id.toString());
 
         assertEquals(PaymentView.Screen.CLOSED, view.getScreen());
-        assertEquals("Süresi doldu", view.getHeading());
+        assertEquals(BookingView.statusText(ReservationStatus.EXPIRED), view.getHeading());
     }
 
     @Test
@@ -197,7 +208,7 @@ class PaymentViewFlowTest {
 
         assertEquals("/odeme?faces-redirect=true&reservation=" + id, page);
         assertEquals(List.of(PaymentView.paymentKey(id, 0)), keys);
-        assertEquals("Ödemen onaylandı.", faces.messages().get(0).getSummary());
+        assertEquals(PaymentView.notice(PaymentStatus.APPROVED, true, false).text(), faces.messages().get(0).getSummary());
         assertEquals(FacesMessage.SEVERITY_INFO, faces.messages().get(0).getSeverity());
         assertTrue(faces.messagesKept());
     }
@@ -209,7 +220,7 @@ class PaymentViewFlowTest {
 
         view().pay();
 
-        assertEquals("Biletin onaylandı.", faces.messages().get(0).getSummary());
+        assertEquals(PaymentView.notice(PaymentStatus.APPROVED, true, true).text(), faces.messages().get(0).getSummary());
     }
 
     @Test

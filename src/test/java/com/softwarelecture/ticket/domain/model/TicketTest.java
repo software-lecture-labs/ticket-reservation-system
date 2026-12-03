@@ -4,7 +4,12 @@ import com.softwarelecture.ticket.domain.exception.DomainException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,8 +24,7 @@ class TicketTest {
 
     @Test
     void issuesTicketForApprovedPaymentWithGeneratedCode() {
-        Payment payment = payment();
-        payment.approve("charge-1", APPROVED);
+        Payment payment = approvedPayment();
         Ticket ticket = Ticket.issue(payment, APPROVED);
 
         assertNotNull(ticket.getId());
@@ -32,31 +36,42 @@ class TicketTest {
         assertNull(ticket.getInvalidatedAt());
     }
 
-    @Test
-    void rejectsEveryUnapprovedPaymentState() {
-        Payment pending = payment();
-        assertThrows(DomainException.class, () -> Ticket.issue(pending, APPROVED));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unapprovedPayments")
+    void rejectsEveryUnapprovedPaymentState(String state, Payment payment) {
+        assertThrows(DomainException.class, () -> Ticket.issue(payment, APPROVED));
+    }
 
+    static Stream<Arguments> unapprovedPayments() {
         Payment unknown = payment();
         unknown.markUnknown(APPROVED);
-        assertThrows(DomainException.class, () -> Ticket.issue(unknown, APPROVED));
-
         Payment declined = payment();
         declined.decline(APPROVED);
-        assertThrows(DomainException.class, () -> Ticket.issue(declined, APPROVED));
-
         Payment compensationRequired = payment();
         compensationRequired.requireCompensation("charge-2", APPROVED);
-        assertThrows(DomainException.class, () -> Ticket.issue(compensationRequired, APPROVED));
+        return Stream.of(
+                Arguments.of("bekliyor", payment()),
+                Arguments.of("belirsiz", unknown),
+                Arguments.of("reddedildi", declined),
+                Arguments.of("telafi gerekiyor", compensationRequired));
     }
 
     @Test
-    void rejectsMissingFieldsAndIssueTimeBeforeApproval() {
-        Payment payment = payment();
-        payment.approve("charge-1", APPROVED);
-
+    void rejectsMissingPayment() {
         assertThrows(DomainException.class, () -> Ticket.issue(null, APPROVED));
+    }
+
+    @Test
+    void rejectsMissingIssueTime() {
+        Payment payment = approvedPayment();
+
         assertThrows(DomainException.class, () -> Ticket.issue(payment, null));
+    }
+
+    @Test
+    void rejectsIssueTimeBeforeApproval() {
+        Payment payment = approvedPayment();
+
         assertThrows(DomainException.class, () -> Ticket.issue(payment, CREATED));
     }
 
@@ -78,20 +93,25 @@ class TicketTest {
 
         DomainException conflict = assertThrows(DomainException.class,
                 () -> ticket.invalidate(invalidatedAt.plusSeconds(1)));
+
         assertEquals(DomainException.Kind.CONFLICT, conflict.getKind());
         assertEquals(invalidatedAt, ticket.getInvalidatedAt());
     }
 
-    @Test
-    void rejectsMissingOrBackdatedInvalidationWithoutChangingValidity() {
+    @ParameterizedTest
+    @NullSource
+    @MethodSource("backdatedInvalidation")
+    void rejectsMissingOrBackdatedInvalidationWithoutChangingValidity(Instant invalidatedAt) {
         Ticket ticket = issuedTicket();
 
         assertEquals(DomainException.Kind.VALIDATION,
-                assertThrows(DomainException.class, () -> ticket.invalidate(CREATED)).getKind());
-        assertEquals(DomainException.Kind.VALIDATION,
-                assertThrows(DomainException.class, () -> ticket.invalidate(null)).getKind());
+                assertThrows(DomainException.class, () -> ticket.invalidate(invalidatedAt)).getKind());
         assertTrue(ticket.isValid());
         assertNull(ticket.getInvalidatedAt());
+    }
+
+    static Stream<Instant> backdatedInvalidation() {
+        return Stream.of(CREATED);
     }
 
     @Test
@@ -112,9 +132,13 @@ class TicketTest {
     }
 
     private static Ticket issuedTicket() {
+        return Ticket.issue(approvedPayment(), APPROVED);
+    }
+
+    private static Payment approvedPayment() {
         Payment payment = payment();
         payment.approve("charge-1", APPROVED);
-        return Ticket.issue(payment, APPROVED);
+        return payment;
     }
 
     private static Payment payment() {

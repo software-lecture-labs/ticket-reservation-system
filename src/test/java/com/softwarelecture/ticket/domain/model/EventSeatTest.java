@@ -10,25 +10,64 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventSeatTest {
+    private final EventSeat seat = EventSeat.available(1L, 3);
+    private final UUID reservation = UUID.randomUUID();
+
     @Test
-    void onlyOneReservationCanOwnASeatUntilItIsReleased() {
-        EventSeat seat = EventSeat.available(1L, 3);
-        UUID reservation = UUID.randomUUID();
+    void assignedSeatBelongsToItsReservation() {
         seat.assignTo(reservation);
+
         assertFalse(seat.isAvailable());
-        assertThrows(DomainException.class, () -> seat.assignTo(UUID.randomUUID()));
-        assertThrows(IllegalStateException.class, () -> seat.release(UUID.randomUUID()));
         assertEquals(reservation, seat.getReservationId());
+    }
+
+    @Test
+    void assignedSeatCannotBeTakenByAnotherReservation() {
+        seat.assignTo(reservation);
+        UUID other = UUID.randomUUID();
+
+        assertThrows(DomainException.class, () -> seat.assignTo(other));
+    }
+
+    @Test
+    void onlyTheOwningReservationCanReleaseASeat() {
+        seat.assignTo(reservation);
+        UUID other = UUID.randomUUID();
+
+        assertThrows(IllegalStateException.class, () -> seat.release(other));
+    }
+
+    @Test
+    void releasedSeatIsAvailableAgain() {
+        seat.assignTo(reservation);
+
         seat.release(reservation);
+
         assertTrue(seat.isAvailable());
+    }
+
+    @Test
+    void releasedSeatCanBeAssignedToANewReservation() {
+        seat.assignTo(reservation);
+        seat.release(reservation);
+
         seat.assignTo(UUID.randomUUID());
+
         assertFalse(seat.isAvailable());
     }
 
     @Test
-    void rejectsInvalidSeatAndReservationIds() {
+    void rejectsMissingEvent() {
         assertThrows(DomainException.class, () -> EventSeat.available(null, 1));
+    }
+
+    @Test
+    void rejectsNonPositiveSeatNumber() {
         assertThrows(DomainException.class, () -> EventSeat.available(1L, 0));
-        assertThrows(DomainException.class, () -> EventSeat.available(1L, 1).assignTo(null));
+    }
+
+    @Test
+    void rejectsMissingReservation() {
+        assertThrows(DomainException.class, () -> seat.assignTo(null));
     }
 }

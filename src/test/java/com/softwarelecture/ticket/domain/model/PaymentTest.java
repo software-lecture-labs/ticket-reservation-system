@@ -4,7 +4,12 @@ import com.softwarelecture.ticket.domain.exception.DomainException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -22,6 +27,7 @@ class PaymentTest {
     @Test
     void createsPendingPaymentInTry() {
         Payment payment = payment();
+
         assertNotNull(payment.getId());
         assertEquals(RESERVATION_ID, payment.getReservationId());
         assertEquals(USER_ID, payment.getUserId());
@@ -34,66 +40,138 @@ class PaymentTest {
         assertEquals(CREATED, payment.getUpdatedAt());
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidPayments")
+    void rejectsMissingFieldsAndInvalidAmounts(String reason, UUID reservation, UUID user, String key,
+            BigDecimal amount, Instant created) {
+        assertThrows(DomainException.class, () -> Payment.create(reservation, user, key, amount, created));
+    }
+
+    static Stream<Arguments> invalidPayments() {
+        return Stream.of(
+                Arguments.of("rezervasyon yok", null, USER_ID, KEY, AMOUNT, CREATED),
+                Arguments.of("kullanıcı yok", RESERVATION_ID, null, KEY, AMOUNT, CREATED),
+                Arguments.of("anahtar yok", RESERVATION_ID, USER_ID, null, AMOUNT, CREATED),
+                Arguments.of("anahtar boş", RESERVATION_ID, USER_ID, " ", AMOUNT, CREATED),
+                Arguments.of("tutar yok", RESERVATION_ID, USER_ID, KEY, null, CREATED),
+                Arguments.of("tutar negatif", RESERVATION_ID, USER_ID, KEY, AMOUNT.negate(), CREATED),
+                Arguments.of("oluşturma zamanı yok", RESERVATION_ID, USER_ID, KEY, AMOUNT, null));
+    }
+
     @Test
-    void rejectsMissingFieldsAndInvalidAmounts() {
-        assertThrows(DomainException.class, () -> Payment.create(null, USER_ID, KEY, AMOUNT, CREATED));
-        assertThrows(DomainException.class, () -> Payment.create(RESERVATION_ID, null, KEY, AMOUNT, CREATED));
-        assertThrows(DomainException.class, () -> Payment.create(RESERVATION_ID, USER_ID, null, AMOUNT, CREATED));
-        assertThrows(DomainException.class, () -> Payment.create(RESERVATION_ID, USER_ID, " ", AMOUNT, CREATED));
-        assertThrows(DomainException.class, () -> Payment.create(RESERVATION_ID, USER_ID, KEY, null, CREATED));
-        assertThrows(DomainException.class, () -> Payment.create(RESERVATION_ID, USER_ID, KEY, AMOUNT.negate(), CREATED));
-        assertThrows(DomainException.class, () -> Payment.create(RESERVATION_ID, USER_ID, KEY, AMOUNT, null));
+    void zeroAmountIsAllowed() {
         assertEquals(BigDecimal.ZERO, Payment.create(RESERVATION_ID, USER_ID, KEY, BigDecimal.ZERO, CREATED).getAmount());
     }
 
     @Test
     void approvesPendingPaymentAndPreservesCreationTime() {
         Payment payment = payment();
+
         payment.approve("charge-1", UPDATED);
+
         assertEquals(PaymentStatus.APPROVED, payment.getStatus());
         assertEquals("charge-1", payment.getProviderReference());
         assertEquals(CREATED, payment.getCreatedAt());
         assertEquals(UPDATED, payment.getUpdatedAt());
+    }
+
+    @Test
+    void approvedPaymentCannotBeDeclined() {
+        Payment payment = payment();
+        payment.approve("charge-1", UPDATED);
+
         assertThrows(DomainException.class, () -> payment.decline(UPDATED));
     }
 
     @Test
-    void resolvesUnknownPaymentAsApprovedDeclinedOrRequiringCompensation() {
-        Payment approved = unknownPayment();
-        approved.approve("charge-1", UPDATED);
-        assertEquals(PaymentStatus.APPROVED, approved.getStatus());
+    void unknownPaymentHasNoProviderReference() {
+        Payment payment = payment();
 
-        Payment declined = unknownPayment();
-        declined.decline(UPDATED);
-        assertEquals(PaymentStatus.DECLINED, declined.getStatus());
-        assertNull(declined.getProviderReference());
-        assertThrows(DomainException.class, () -> declined.approve("charge-2", UPDATED));
+        payment.markUnknown(UPDATED);
 
-        Payment compensationRequired = unknownPayment();
-        compensationRequired.requireCompensation("charge-3", UPDATED);
-        assertEquals(PaymentStatus.COMPENSATION_REQUIRED, compensationRequired.getStatus());
-        assertEquals("charge-3", compensationRequired.getProviderReference());
-        assertThrows(DomainException.class, () -> compensationRequired.approve("charge-3", UPDATED));
+        assertEquals(PaymentStatus.UNKNOWN, payment.getStatus());
+        assertNull(payment.getProviderReference());
     }
 
     @Test
-    void rejectsMissingReferenceOrInvalidTimestampWithoutChangingState() {
+    void paymentCannotBeMarkedUnknownTwice() {
+        Payment payment = unknownPayment();
+
+        assertThrows(DomainException.class, () -> payment.markUnknown(UPDATED));
+    }
+
+    @Test
+    void unknownPaymentCanBeResolvedAsApproved() {
+        Payment payment = unknownPayment();
+
+        payment.approve("charge-1", UPDATED);
+
+        assertEquals(PaymentStatus.APPROVED, payment.getStatus());
+    }
+
+    @Test
+    void unknownPaymentCanBeResolvedAsDeclined() {
+        Payment payment = unknownPayment();
+
+        payment.decline(UPDATED);
+
+        assertEquals(PaymentStatus.DECLINED, payment.getStatus());
+        assertNull(payment.getProviderReference());
+    }
+
+    @Test
+    void declinedPaymentCannotBeApproved() {
+        Payment payment = unknownPayment();
+        payment.decline(UPDATED);
+
+        assertThrows(DomainException.class, () -> payment.approve("charge-2", UPDATED));
+    }
+
+    @Test
+    void unknownPaymentCanRequireCompensation() {
+        Payment payment = unknownPayment();
+
+        payment.requireCompensation("charge-3", UPDATED);
+
+        assertEquals(PaymentStatus.COMPENSATION_REQUIRED, payment.getStatus());
+        assertEquals("charge-3", payment.getProviderReference());
+    }
+
+    @Test
+    void paymentRequiringCompensationCannotBeApproved() {
+        Payment payment = unknownPayment();
+        payment.requireCompensation("charge-3", UPDATED);
+
+        assertThrows(DomainException.class, () -> payment.approve("charge-3", UPDATED));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidTransitions")
+    void rejectsMissingReferenceOrInvalidTimestampWithoutChangingState(String reason, Consumer<Payment> action) {
         Payment payment = payment();
-        assertThrows(DomainException.class, () -> payment.approve(null, UPDATED));
-        assertThrows(DomainException.class, () -> payment.requireCompensation(" ", UPDATED));
-        assertThrows(DomainException.class, () -> payment.decline(null));
-        assertThrows(DomainException.class, () -> payment.approve("charge-1", CREATED.minusSeconds(1)));
+
+        assertThrows(DomainException.class, () -> action.accept(payment));
         assertEquals(PaymentStatus.PENDING, payment.getStatus());
         assertEquals(CREATED, payment.getUpdatedAt());
         assertNull(payment.getProviderReference());
     }
 
+    static Stream<Arguments> invalidTransitions() {
+        return Stream.of(
+                Arguments.of("onayda referans yok", action(payment -> payment.approve(null, UPDATED))),
+                Arguments.of("telafide referans boş", action(payment -> payment.requireCompensation(" ", UPDATED))),
+                Arguments.of("retta zaman yok", action(payment -> payment.decline(null))),
+                Arguments.of("onay zamanı geriye dönük",
+                        action(payment -> payment.approve("charge-1", CREATED.minusSeconds(1)))));
+    }
+
+    private static Consumer<Payment> action(Consumer<Payment> action) {
+        return action;
+    }
+
     private static Payment unknownPayment() {
         Payment payment = payment();
         payment.markUnknown(UPDATED);
-        assertEquals(PaymentStatus.UNKNOWN, payment.getStatus());
-        assertNull(payment.getProviderReference());
-        assertThrows(DomainException.class, () -> payment.markUnknown(UPDATED));
         return payment;
     }
 

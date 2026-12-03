@@ -6,11 +6,15 @@ import com.softwarelecture.ticket.domain.model.RefundStatus;
 import com.softwarelecture.ticket.domain.model.ReservationStatus;
 import jakarta.faces.application.FacesMessage;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -31,11 +35,15 @@ class PaymentViewTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PaymentStatus.class, names = {"PENDING", "UNKNOWN"})
-    void unsettledChargeNeverOffersAnotherPayment(PaymentStatus payment) {
-        for (ReservationStatus status : ReservationStatus.values()) {
-            assertEquals(PaymentView.Screen.WAITING, PaymentView.screenFor(status, payment, false));
-        }
+    @MethodSource("unsettledChargesForEveryReservationState")
+    void unsettledChargeNeverOffersAnotherPayment(PaymentStatus payment, ReservationStatus status) {
+        assertEquals(PaymentView.Screen.WAITING, PaymentView.screenFor(status, payment, false));
+    }
+
+    static Stream<Arguments> unsettledChargesForEveryReservationState() {
+        return Stream.of(PaymentStatus.PENDING, PaymentStatus.UNKNOWN)
+                .flatMap(payment -> Arrays.stream(ReservationStatus.values())
+                        .map(status -> Arguments.of(payment, status)));
     }
 
     @ParameterizedTest
@@ -46,9 +54,13 @@ class PaymentViewTest {
     }
 
     @Test
-    void ticketIsShownOnlyForAConfirmedReservationWithAValidTicket() {
+    void confirmedReservationWithAValidTicketShowsTheTicket() {
         assertEquals(PaymentView.Screen.TICKET,
                 PaymentView.screenFor(ReservationStatus.CONFIRMED, PaymentStatus.APPROVED, true));
+    }
+
+    @Test
+    void confirmedReservationWithoutAValidTicketIsClosed() {
         assertEquals(PaymentView.Screen.CLOSED,
                 PaymentView.screenFor(ReservationStatus.CONFIRMED, PaymentStatus.APPROVED, false));
     }
@@ -62,12 +74,27 @@ class PaymentViewTest {
     @Test
     void resubmittingTheSameFormKeepsTheSameKey() {
         UUID reservation = UUID.randomUUID();
-        String first = PaymentView.paymentKey(reservation, PaymentView.parseAttempt("0", 0));
 
-        assertEquals(first, PaymentView.paymentKey(reservation, PaymentView.parseAttempt("0", 1)));
-        assertNotEquals(first, PaymentView.paymentKey(reservation, PaymentView.parseAttempt("1", 1)));
-        assertNotEquals(first, PaymentView.paymentKey(UUID.randomUUID(), 0));
-        assertTrue(first.length() <= 255);
+        assertEquals(PaymentView.paymentKey(reservation, PaymentView.parseAttempt("0", 0)),
+                PaymentView.paymentKey(reservation, PaymentView.parseAttempt("0", 1)));
+    }
+
+    @Test
+    void newAttemptAfterADeclineGetsANewKey() {
+        UUID reservation = UUID.randomUUID();
+
+        assertNotEquals(PaymentView.paymentKey(reservation, PaymentView.parseAttempt("0", 0)),
+                PaymentView.paymentKey(reservation, PaymentView.parseAttempt("1", 1)));
+    }
+
+    @Test
+    void differentReservationsNeverShareAKey() {
+        assertNotEquals(PaymentView.paymentKey(UUID.randomUUID(), 0), PaymentView.paymentKey(UUID.randomUUID(), 0));
+    }
+
+    @Test
+    void paymentKeyFitsTheStoredColumn() {
+        assertTrue(PaymentView.paymentKey(UUID.randomUUID(), 0).length() <= 255);
     }
 
     @ParameterizedTest
@@ -78,11 +105,13 @@ class PaymentViewTest {
     }
 
     @Test
-    void ticketShowsDayAndClockInTurkeyTime() {
-        Instant startsAt = Instant.parse("2026-12-22T22:30:00Z");
+    void ticketShowsTheDayInTurkeyTime() {
+        assertEquals("23 Aralık 2026 Çarşamba", PaymentView.formatDay(Instant.parse("2026-12-22T22:30:00Z")));
+    }
 
-        assertEquals("23 Aralık 2026 Çarşamba", PaymentView.formatDay(startsAt));
-        assertEquals("01:30", PaymentView.formatClock(startsAt));
+    @Test
+    void ticketShowsTheClockInTurkeyTime() {
+        assertEquals("01:30", PaymentView.formatClock(Instant.parse("2026-12-22T22:30:00Z")));
     }
 
     @Test
@@ -92,14 +121,30 @@ class PaymentViewTest {
 
         assertEquals(8, groups.size());
         assertEquals(code, String.join("", groups));
+    }
+
+    @Test
+    void lastCodeGroupMayBeShorter() {
         assertEquals(List.of("abcd", "e"), PaymentView.codeGroups("abcde"));
+    }
+
+    @Test
+    void emptyCodeHasNoGroups() {
         assertEquals(List.of(), PaymentView.codeGroups(""));
     }
 
     @Test
-    void approvalIsAnnouncedOnlyTogetherWithATicket() {
+    void approvedPaymentWithATicketIsAnnounced() {
         assertEquals("Ödemen onaylandı.", PaymentView.notice(PaymentStatus.APPROVED, true, false).text());
+    }
+
+    @Test
+    void approvedFreeReservationIsAnnouncedAsAConfirmedTicket() {
         assertEquals("Biletin onaylandı.", PaymentView.notice(PaymentStatus.APPROVED, true, true).text());
+    }
+
+    @Test
+    void approvalWithoutATicketIsNotAnnounced() {
         assertNull(PaymentView.notice(PaymentStatus.APPROVED, false, false));
     }
 
@@ -119,12 +164,20 @@ class PaymentViewTest {
     }
 
     @Test
-    void compensationCanBeRetriedOnlyWhenARepeatCanHelp() {
-        assertTrue(PaymentView.isCompensationRetryable(null));
-        assertTrue(PaymentView.isCompensationRetryable(RefundStatus.PROVIDER_APPROVED));
-        assertFalse(PaymentView.isCompensationRetryable(RefundStatus.COMPLETED));
-        assertFalse(PaymentView.isCompensationRetryable(RefundStatus.DECLINED));
-        assertFalse(PaymentView.isCompensationRetryable(RefundStatus.UNKNOWN));
+    void compensationThatHasNotStartedIsExplained() {
         assertEquals("Telafi iadesi henüz başlatılamadı.", PaymentView.compensationText(null));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @EnumSource(value = RefundStatus.class, names = "PROVIDER_APPROVED")
+    void compensationCanBeRetriedWhenARepeatCanHelp(RefundStatus status) {
+        assertTrue(PaymentView.isCompensationRetryable(status));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RefundStatus.class, names = {"COMPLETED", "DECLINED", "UNKNOWN"})
+    void compensationIsNotRetriedWhenARepeatCannotHelp(RefundStatus status) {
+        assertFalse(PaymentView.isCompensationRetryable(status));
     }
 }

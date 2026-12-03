@@ -9,9 +9,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,7 +31,12 @@ class CheckoutRequestTest {
 
         assertEquals(UUID.fromString(RESERVATION_ID), request.reservationId);
         assertEquals(KEY, request.idempotencyKey);
+    }
+
+    @Test
+    void acceptsAKeyOfTheMaximumLength() {
         String longestKey = "x".repeat(255);
+
         assertEquals(longestKey, new CheckoutRequest(RESERVATION_ID, longestKey).idempotencyKey);
     }
 
@@ -39,19 +47,28 @@ class CheckoutRequestTest {
         assertValidation(() -> new CheckoutRequest(id, KEY));
     }
 
-    @Test
-    void rejectsMissingBlankAndOversizedKey() {
-        assertValidation(() -> new CheckoutRequest(RESERVATION_ID, null));
-        assertValidation(() -> new CheckoutRequest(RESERVATION_ID, " \t"));
-        assertValidation(() -> new CheckoutRequest(RESERVATION_ID, "x".repeat(256)));
+    @ParameterizedTest
+    @NullSource
+    @MethodSource("invalidKeys")
+    void rejectsMissingBlankAndOversizedKey(String key) {
+        assertValidation(() -> new CheckoutRequest(RESERVATION_ID, key));
+    }
+
+    static Stream<String> invalidKeys() {
+        return Stream.of(" \t", "x".repeat(256));
     }
 
     @Test
     void jsonBindingExposesOnlyReservationIdAndKey() throws NoSuchMethodException {
         var constructor = CheckoutRequest.class.getConstructor(String.class, String.class);
+
         assertTrue(constructor.isAnnotationPresent(JsonbCreator.class));
         assertEquals(List.of("reservationId", "idempotencyKey"), Arrays.stream(constructor.getParameters())
                 .map(parameter -> parameter.getAnnotation(JsonbProperty.class).value()).toList());
+    }
+
+    @Test
+    void hasOnlyTheBoundPublicFields() {
         assertEquals(Set.of("reservationId", "idempotencyKey"), Arrays.stream(CheckoutRequest.class.getFields())
                 .map(Field::getName).collect(Collectors.toSet()));
     }

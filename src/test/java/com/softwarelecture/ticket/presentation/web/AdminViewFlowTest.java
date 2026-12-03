@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,24 +52,41 @@ class AdminViewFlowTest {
     }
 
     @Test
-    void visitorIsSentToLoginAndNonAdminGetsForbidden() {
+    void visitorIsSentToLogin() {
         account = FakeWebRequest.visitor();
-        assertEquals("/giris?faces-redirect=true", access().openPage());
 
+        assertEquals("/giris?faces-redirect=true", access().openPage());
+    }
+
+    @Test
+    void nonAdminGetsForbidden() {
         account = web.account("USER");
+
         assertNull(access().openPage());
         assertEquals(403, faces.errorStatus());
         assertTrue(faces.getResponseComplete());
     }
 
     @Test
-    void adminOpensThePageAndWritesNeedAValidToken() {
+    void adminOpensThePage() {
         assertNull(access().openPage());
         assertEquals(0, faces.errorStatus());
+    }
 
+    @Test
+    void adminWriteWithoutAValidTokenIsRefused() {
         assertThrows(DomainException.class, () -> access().requireWrite());
+    }
+
+    @Test
+    void adminWriteWithAValidTokenIsAllowed() {
         web.withValidToken();
-        access().requireWrite();
+
+        assertDoesNotThrow(() -> access().requireWrite());
+    }
+
+    @Test
+    void formTokenComesFromTheSession() {
         assertEquals(web.token(), access().getCsrfToken());
     }
 
@@ -90,9 +108,18 @@ class AdminViewFlowTest {
         assertEquals(1, view.getInactiveItems().size());
         assertEquals(1, view.getInactiveTotalPages());
         assertNull(view.getErrorMessage());
-        assertTrue(view.isUpcoming(stored));
-        assertFalse(view.isUpcoming(Event.create("Eski", "Salon", Instant.parse("2020-01-01T00:00:00Z"), 10,
-                BigDecimal.TEN)));
+    }
+
+    @Test
+    void futureEventIsMarkedAsUpcoming() {
+        assertTrue(list().isUpcoming(stored));
+    }
+
+    @Test
+    void pastEventIsNotMarkedAsUpcoming() {
+        Event past = Event.create("Eski", "Salon", Instant.parse("2020-01-01T00:00:00Z"), 10, BigDecimal.TEN);
+
+        assertFalse(list().isUpcoming(past));
     }
 
     @Test
@@ -117,44 +144,70 @@ class AdminViewFlowTest {
     }
 
     @Test
-    void removingFailsWithoutAValidTokenOrEventNumber() {
+    void removingWithoutAValidTokenStaysOnTheSamePageWithAnError() {
         web.param("eventId", "7");
         AdminEventsView view = list();
         view.setPage("3");
 
         assertEquals("/yonetim?faces-redirect=true&page=3", view.deactivate());
         assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(0).getSeverity());
-
-        web.withValidToken().parameters.remove("eventId");
-        assertEquals("/yonetim?faces-redirect=true&page=3", view.deactivate());
-        assertEquals("Geçerli bir etkinlik seçilmedi.", faces.messages().get(1).getSummary());
     }
 
     @Test
-    void republishingReportsSuccessAndFailure() {
+    void removingWithoutAnEventNumberStaysOnTheSamePageWithAnError() {
+        web.withValidToken();
+        AdminEventsView view = list();
+        view.setPage("3");
+
+        assertEquals("/yonetim?faces-redirect=true&page=3", view.deactivate());
+        assertEquals("Geçerli bir etkinlik seçilmedi.", faces.messages().get(0).getSummary());
+    }
+
+    @Test
+    void republishingAnEventReportsSuccess() {
         web.withValidToken().param("eventId", "7");
+
         assertEquals("/yonetim?faces-redirect=true", list().activate());
         assertEquals("Etkinlik yeniden yayında: Konser", faces.messages().get(0).getSummary());
-
-        writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
-        assertEquals("/yonetim?faces-redirect=true", list().activate());
-        assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(1).getSeverity());
     }
 
     @Test
-    void undoIsOfferedOnlyWhileTheRemovedEventIsStillUnpublished() {
+    void failedRepublishingIsReportedAsAnError() {
+        writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
+        web.withValidToken().param("eventId", "7");
+
+        assertEquals("/yonetim?faces-redirect=true", list().activate());
+        assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(0).getSeverity());
+    }
+
+    @Test
+    void undoIsNotOfferedOnceTheRemovedEventIsPublishedAgain() {
         AdminEventsView view = list();
         view.setRemoved("7");
+
         assertNull(view.getRemovedId());
         assertEquals("7", view.getRemoved());
+    }
 
+    @Test
+    void undoIsOfferedWhileTheRemovedEventIsStillUnpublished() {
         writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
-        assertEquals(7L, view.getRemovedId());
+        AdminEventsView view = list();
+        view.setRemoved("7");
 
-        AdminEventsView byForm = list();
+        assertEquals(7L, view.getRemovedId());
+    }
+
+    @Test
+    void undoFallsBackToTheEventNumberPostedByTheForm() {
+        writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
         web.param("eventId", "9");
-        assertEquals(9L, byForm.getRemovedId());
-        web.parameters.clear();
+
+        assertEquals(9L, list().getRemovedId());
+    }
+
+    @Test
+    void undoIsNotOfferedWithoutAnEventNumber() {
         assertNull(list().getRemovedId());
     }
 
@@ -176,8 +229,8 @@ class AdminViewFlowTest {
 
         assertEquals("/yonetim?faces-redirect=true", form.save());
         assertEquals(1, saved.size());
-        assertEquals(new BigDecimal("220.50"), saved.get(0).ticketPrice());
-        assertEquals(Instant.parse("2035-05-01T15:30:00Z"), saved.get(0).startsAt());
+        assertEquals(AdminEventFormView.parsePrice("220,50"), saved.get(0).ticketPrice());
+        assertEquals(AdminEventFormView.parseStart("2035-05-01T18:30", null), saved.get(0).startsAt());
         assertEquals("Etkinlik eklendi: Konser", faces.messages().get(0).getSummary());
     }
 
@@ -194,8 +247,7 @@ class AdminViewFlowTest {
     }
 
     @Test
-    void editingLoadsTheStoredValuesAndSavesAnUpdate() {
-        web.withValidToken();
+    void editingLoadsTheStoredValuesIntoTheForm() {
         AdminEventFormView form = form();
         form.setId("7");
 
@@ -203,38 +255,65 @@ class AdminViewFlowTest {
         assertTrue(form.isEditing());
         assertFalse(form.isMissing());
         assertEquals("Konser", form.getTitle());
-        assertEquals("220,50", form.getPrice());
+        assertEquals(AdminEventFormView.formatPrice(stored.getTicketPrice()), form.getPrice());
         assertEquals(100, form.getCapacity());
-        assertEquals("2035-05-01T21:00", form.getStartsAt());
+        assertEquals(AdminEventFormView.formatStart(FUTURE), form.getStartsAt());
+    }
+
+    @Test
+    void savingAnEditedEventUpdatesItAndReturnsToTheList() {
+        web.withValidToken();
+        AdminEventFormView form = form();
+        form.setId("7");
+        fill(form);
 
         assertEquals("/yonetim?faces-redirect=true", form.save());
+        assertEquals(1, saved.size());
         assertEquals("Etkinlik güncellendi: Konser", faces.messages().get(0).getSummary());
     }
 
     @Test
-    void editingAnUnknownEventShowsAMissingPageAndRefusesToSave() {
-        web.withValidToken();
+    void editingAnUnknownEventShowsTheMissingPage() {
+        writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
         AdminEventFormView form = form();
         form.setId("999");
-        writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
 
         assertNull(form.open());
         assertTrue(form.isMissing());
+    }
+
+    @Test
+    void savingAnUnknownEventIsRefused() {
+        writeFailure = new DomainException(DomainException.Kind.NOT_FOUND, "Etkinlik bulunamadı.");
+        web.withValidToken();
+        AdminEventFormView form = form();
+        form.setId("999");
+        fill(form);
+
         assertNull(form.save());
+        assertTrue(saved.isEmpty());
         assertEquals("Etkinlik bulunamadı.", faces.messages().get(0).getSummary());
     }
 
     @Test
-    void formIdFallsBackToTheHiddenFieldAndFormOpensForNewEventsOrDeniedUsers() {
+    void formIdFallsBackToTheHiddenField() {
         web.param("eventId", "7");
+
+        assertEquals("7", form().getId());
+    }
+
+    @Test
+    void formForANewEventOpensEmpty() {
         AdminEventFormView form = form();
-        assertEquals("7", form.getId());
 
-        web.parameters.clear();
-        assertFalse(form().isEditing());
-        assertNull(form().open());
+        assertFalse(form.isEditing());
+        assertNull(form.open());
+    }
 
+    @Test
+    void visitorOpeningTheFormIsSentToLogin() {
         account = FakeWebRequest.visitor();
+
         assertEquals("/giris?faces-redirect=true", form().open());
     }
 

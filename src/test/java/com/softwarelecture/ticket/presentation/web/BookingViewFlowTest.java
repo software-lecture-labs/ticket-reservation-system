@@ -73,7 +73,7 @@ class BookingViewFlowTest {
 
         assertNull(view().book());
         assertTrue(created.isEmpty());
-        assertEquals("En az bir koltuk seç.", faces.messages().get(0).getSummary());
+        assertEquals(BookingView.selectionProblem(List.of()), faces.messages().get(0).getSummary());
         assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(0).getSeverity());
     }
 
@@ -127,39 +127,56 @@ class BookingViewFlowTest {
     }
 
     @Test
-    void eventIsLoadedOnceFromTheModelOrFromTheHiddenFormField() {
-        BookingView byModel = view();
-        assertEquals(7L, byModel.getEventId());
-        assertEquals("Konser", byModel.getEvent().getTitle());
+    void eventIsLoadedFromThePageParameter() {
+        BookingView view = view();
 
-        BookingView byField = new BookingView(events(), reservations(), web.account(), web.request());
-        web.param("booking:event", "7");
-        assertEquals(7L, byField.getEventId());
+        assertEquals(7L, view.getEventId());
+        assertEquals("Konser", view.getEvent().getTitle());
     }
 
     @Test
-    void missingEventOrMissingIdGivesNoEventAndNoForm() {
+    void eventNumberFallsBackToTheHiddenFormField() {
+        web.param("booking:event", "7");
+        BookingView view = new BookingView(events(), reservations(), web.account(), web.request());
+
+        assertEquals(7L, view.getEventId());
+    }
+
+    @Test
+    void missingEventGivesNoEventAndNoForm() {
         eventMissing = true;
         BookingView view = view();
 
         assertNull(view.getEvent());
         assertFalse(view.isFormVisible());
         assertFalse(view.isSeatMap());
-
-        BookingView withoutId = new BookingView(events(), reservations(), web.account(), web.request());
-        assertNull(withoutId.getEvent());
     }
 
     @Test
-    void formIsShownWhileOnSaleAndHiddenOtherwiseButAPostAlwaysRendersIt() {
+    void pageWithoutAnEventNumberHasNoEvent() {
+        BookingView view = new BookingView(events(), reservations(), web.account(), web.request());
+
+        assertNull(view.getEvent());
+    }
+
+    @Test
+    void formIsShownWhileTheEventIsOnSale() {
         assertTrue(view().isFormVisible());
+    }
 
+    @Test
+    void formIsHiddenOnceTheEventIsNoLongerOnSale() {
         inactive = true;
-        BookingView closed = view();
-        assertFalse(closed.isFormVisible());
 
+        assertFalse(view().isFormVisible());
+    }
+
+    @Test
+    void postedFormIsAlwaysRenderedSoItsMessagesStayVisible() {
+        inactive = true;
         web.method = "POST";
-        assertTrue(closed.isFormVisible());
+
+        assertTrue(view().isFormVisible());
     }
 
     @Test

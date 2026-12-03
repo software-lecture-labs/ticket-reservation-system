@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -59,30 +60,88 @@ class SessionSecurityTest {
     }
 
     @Test
-    void csrfTokenIsStableForOneSessionAndRejectedInAnother() {
-        HttpSession first = session();
-        HttpSession second = session();
-        String token = SessionCsrf.token(first);
-        assertEquals(token, SessionCsrf.token(first));
-        assertTrue(SessionCsrf.accepts(request(first, token)));
-        assertFalse(SessionCsrf.accepts(request(first, null)));
-        assertFalse(SessionCsrf.accepts(request(null, token)));
-        assertFalse(SessionCsrf.accepts(request(second, token)));
-        assertNotEquals(token, SessionCsrf.token(second));
-        assertFalse(SessionCsrf.accepts(request(second, token)));
-        assertFalse(SessionCsrf.accepts(request(first, token + "x")));
+    void csrfTokenIsStableWithinASession() {
+        HttpSession session = session();
+
+        assertEquals(SessionCsrf.token(session), SessionCsrf.token(session));
     }
 
     @Test
-    void registersOnlyVerifiedIdentitiesDuringExplicitAuthentication() {
-        RegisteredUser user = new RegisteredUser(UUID.randomUUID(), "member@example.com", "USER");
-        AuthenticationParameters verified = AuthenticationParameters.withParams()
-                .credential(new SessionAuthentication.VerifiedIdentity(user));
-        SessionAuthentication mechanism = new SessionAuthentication();
-        assertEquals(AuthenticationStatus.SUCCESS, mechanism.validateRequest(null, null, context(true, verified, user)));
-        assertEquals(AuthenticationStatus.NOT_DONE, mechanism.validateRequest(null, null, context(false, verified, user)));
-        assertEquals(AuthenticationStatus.NOT_DONE, mechanism.validateRequest(null, null,
+    void matchingCsrfTokenIsAccepted() {
+        HttpSession session = session();
+
+        assertTrue(SessionCsrf.accepts(request(session, SessionCsrf.token(session))));
+    }
+
+    @Test
+    void missingCsrfTokenIsRejected() {
+        HttpSession session = session();
+        SessionCsrf.token(session);
+
+        assertFalse(SessionCsrf.accepts(request(session, null)));
+    }
+
+    @Test
+    void csrfTokenWithoutASessionIsRejected() {
+        String token = SessionCsrf.token(session());
+
+        assertFalse(SessionCsrf.accepts(request(null, token)));
+    }
+
+    @Test
+    void csrfTokenIsRejectedInASessionThatHasNoTokenYet() {
+        String token = SessionCsrf.token(session());
+
+        assertFalse(SessionCsrf.accepts(request(session(), token)));
+    }
+
+    @Test
+    void csrfTokenIsRejectedInASessionWithItsOwnToken() {
+        String token = SessionCsrf.token(session());
+        HttpSession other = session();
+
+        assertNotEquals(token, SessionCsrf.token(other));
+        assertFalse(SessionCsrf.accepts(request(other, token)));
+    }
+
+    @Test
+    void alteredCsrfTokenIsRejected() {
+        HttpSession session = session();
+        String token = SessionCsrf.token(session);
+
+        assertFalse(SessionCsrf.accepts(request(session, token + "x")));
+    }
+
+    @Test
+    void explicitAuthenticationWithAVerifiedIdentitySucceeds() {
+        RegisteredUser user = member("USER");
+
+        assertEquals(AuthenticationStatus.SUCCESS,
+                new SessionAuthentication().validateRequest(null, null, context(true, verified(user), user)));
+    }
+
+    @Test
+    void ordinaryRequestDoesNotRegisterEvenAVerifiedIdentity() {
+        RegisteredUser user = member("USER");
+
+        assertEquals(AuthenticationStatus.NOT_DONE,
+                new SessionAuthentication().validateRequest(null, null, context(false, verified(user), user)));
+    }
+
+    @Test
+    void explicitAuthenticationWithoutAVerifiedIdentityDoesNothing() {
+        RegisteredUser user = member("USER");
+
+        assertEquals(AuthenticationStatus.NOT_DONE, new SessionAuthentication().validateRequest(null, null,
                 context(true, AuthenticationParameters.withParams(), user)));
+    }
+
+    private static RegisteredUser member(String role) {
+        return new RegisteredUser(UUID.randomUUID(), "member@example.com", role);
+    }
+
+    private static AuthenticationParameters verified(RegisteredUser user) {
+        return AuthenticationParameters.withParams().credential(new SessionAuthentication.VerifiedIdentity(user));
     }
 
     private static HttpMessageContext context(boolean explicit, AuthenticationParameters params, RegisteredUser user) {
@@ -118,22 +177,71 @@ class SessionSecurityTest {
     }
 
     @Test
-    void rejectsMissingOrInconsistentIdentity() {
+    void requestWithoutASessionIsUnauthenticated() {
         UUID id = UUID.randomUUID();
-        Principal principal = id::toString;
+
+        assertDenied(DomainException.Kind.UNAUTHENTICATED, account(null, id::toString, "USER")::require);
+    }
+
+    @Test
+    void sessionWithoutAUserIsUnauthenticated() {
+        UUID id = UUID.randomUUID();
+
+        assertDenied(DomainException.Kind.UNAUTHENTICATED, account(session(), id::toString, "USER")::require);
+    }
+
+    @Test
+    void sessionUserWithoutAnIdIsUnauthenticated() {
+        UUID id = UUID.randomUUID();
         HttpSession session = session();
-        CurrentAccount resolved = account(session, principal, "USER");
-        assertDenied(DomainException.Kind.UNAUTHENTICATED, account(null, principal, "USER")::require);
-        assertDenied(DomainException.Kind.UNAUTHENTICATED, resolved::require);
         session.setAttribute(CurrentAccount.SESSION_KEY, new RegisteredUser(null, "member@example.com", "USER"));
-        assertDenied(DomainException.Kind.UNAUTHENTICATED, resolved::require);
-        session.setAttribute(CurrentAccount.SESSION_KEY, new RegisteredUser(id, "member@example.com", "USER"));
+
+        assertDenied(DomainException.Kind.UNAUTHENTICATED, account(session, id::toString, "USER")::require);
+    }
+
+    @Test
+    void missingContainerPrincipalIsUnauthenticated() {
+        HttpSession session = signedIn(UUID.randomUUID(), "USER");
+
         assertDenied(DomainException.Kind.UNAUTHENTICATED, account(session, null, "USER")::require);
+    }
+
+    @Test
+    void principalThatIsNotAUserIdIsUnauthenticated() {
+        HttpSession session = signedIn(UUID.randomUUID(), "USER");
+
         assertDenied(DomainException.Kind.UNAUTHENTICATED, account(session, () -> "unknown", "USER")::require);
-        assertDenied(DomainException.Kind.UNAUTHENTICATED, account(session, UUID.randomUUID()::toString, "USER")::require);
-        assertDenied(DomainException.Kind.FORBIDDEN, account(session, principal, "ADMIN")::require);
-        session.setAttribute(CurrentAccount.SESSION_KEY, new RegisteredUser(id, "member@example.com", "OTHER"));
-        assertDenied(DomainException.Kind.FORBIDDEN, account(session, principal, "OTHER")::require);
+    }
+
+    @Test
+    void principalOfAnotherUserIsUnauthenticated() {
+        HttpSession session = signedIn(UUID.randomUUID(), "USER");
+
+        assertDenied(DomainException.Kind.UNAUTHENTICATED,
+                account(session, UUID.randomUUID()::toString, "USER")::require);
+    }
+
+    @Test
+    void containerRoleThatDiffersFromTheSessionRoleIsForbidden() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "USER");
+
+        assertDenied(DomainException.Kind.FORBIDDEN, account(session, id::toString, "ADMIN")::require);
+    }
+
+    @Test
+    void unknownRoleIsForbidden() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "OTHER");
+
+        assertDenied(DomainException.Kind.FORBIDDEN, account(session, id::toString, "OTHER")::require);
+    }
+
+    /** Oturuma verilen kimlik ve rolle girmiş bir kullanıcı yazar. */
+    private static HttpSession signedIn(UUID id, String role) {
+        HttpSession session = session();
+        session.setAttribute(CurrentAccount.SESSION_KEY, new RegisteredUser(id, "member@example.com", role));
+        return session;
     }
 
     private static void assertDenied(DomainException.Kind kind, Runnable operation) {
@@ -166,23 +274,64 @@ class SessionSecurityTest {
     }
 
     @Test
-    void checksContainerRoleBeforeCsrfOnManagementOperations() throws ReflectiveOperationException {
-        HttpSession session = session();
+    void userCanReadAProtectedOperation() {
         UUID id = UUID.randomUUID();
-        session.setAttribute(CurrentAccount.SESSION_KEY, new RegisteredUser(id, "member@example.com", "USER"));
+        HttpSession session = signedIn(id, "USER");
         CurrentAccount user = account(session, id::toString, "USER");
-        authorize(user, request(session, null), "read", "GET");
+
+        assertDoesNotThrow(() -> authorize(user, request(session, null), "read", "GET"));
+    }
+
+    @Test
+    void userIsForbiddenFromManagementBeforeTheCsrfCheck() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "USER");
+        CurrentAccount user = account(session, id::toString, "USER");
+
         assertEquals(DomainException.Kind.FORBIDDEN, assertThrows(DomainException.class,
                 () -> authorize(user, request(session, null), "manage", "POST")).getKind());
-        session.setAttribute(CurrentAccount.SESSION_KEY, new RegisteredUser(id, "member@example.com", "ADMIN"));
+    }
+
+    @Test
+    void adminRoleInTheSessionAloneDoesNotGrantAdminAccess() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "ADMIN");
+        CurrentAccount user = account(session, id::toString, "USER");
+
         assertDenied(DomainException.Kind.FORBIDDEN, user::requireAdmin);
+    }
+
+    @Test
+    void adminManagementWithoutACsrfTokenIsRejected() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "ADMIN");
+        CurrentAccount admin = account(session, id::toString, "ADMIN");
+        SessionCsrf.token(session);
+
+        assertEquals(DomainException.Kind.CSRF, assertThrows(DomainException.class,
+                () -> authorize(admin, request(session, null), "manage", "POST")).getKind());
+    }
+
+    @Test
+    void adminManagementWithAnotherSessionsCsrfTokenIsRejected() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "ADMIN");
+        CurrentAccount admin = account(session, id::toString, "ADMIN");
+        SessionCsrf.token(session);
+        String foreign = SessionCsrf.token(session());
+
+        assertEquals(DomainException.Kind.CSRF, assertThrows(DomainException.class,
+                () -> authorize(admin, request(session, foreign), "manage", "POST")).getKind());
+    }
+
+    @Test
+    void adminWithAValidCsrfTokenCanManage() {
+        UUID id = UUID.randomUUID();
+        HttpSession session = signedIn(id, "ADMIN");
         CurrentAccount admin = account(session, id::toString, "ADMIN");
         String token = SessionCsrf.token(session);
-        for (String invalid : new String[]{null, SessionCsrf.token(session())}) {
-            assertEquals(DomainException.Kind.CSRF, assertThrows(DomainException.class,
-                    () -> authorize(admin, request(session, invalid), "manage", "POST")).getKind());
-        }
-        authorize(admin, request(session, token), "manage", "POST");
+
+        assertDoesNotThrow(() -> authorize(admin, request(session, token), "manage", "POST"));
     }
 
     @Test
