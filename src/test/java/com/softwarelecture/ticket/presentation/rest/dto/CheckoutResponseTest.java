@@ -10,9 +10,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,34 +54,52 @@ class CheckoutResponseTest {
         assertEquals(ISSUED_AT.toString(), response.ticket.issuedAt);
     }
 
-    @Test
-    void doesNotCompleteApprovedCheckoutWithoutUsableTicketData() {
-        assertIncomplete(Optional.empty());
-        assertIncomplete(null);
-        assertIncomplete(Optional.of(new TicketInfo(null, CODE, ISSUED_AT)));
-        assertIncomplete(Optional.of(new TicketInfo(TICKET_ID, "provider-reference", ISSUED_AT)));
-        assertIncomplete(Optional.of(new TicketInfo(TICKET_ID, CODE, null)));
-    }
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unusableTickets")
+    void doesNotCompleteApprovedCheckoutWithoutUsableTicketData(String reason, Optional<TicketInfo> ticket) {
+        CheckoutResponse response = new CheckoutResponse(
+                new CheckoutResult(PAYMENT_ID, PaymentStatus.APPROVED, false, ticket));
 
-    @Test
-    void rejectsMissingResultIdentityOrStatus() {
-        assertThrows(IllegalArgumentException.class, () -> new CheckoutResponse(null));
-        assertThrows(IllegalArgumentException.class, () -> new CheckoutResponse(
-                new CheckoutResult(null, PaymentStatus.PENDING, true, Optional.empty())));
-        assertThrows(IllegalArgumentException.class, () -> new CheckoutResponse(
-                new CheckoutResult(PAYMENT_ID, null, true, Optional.empty())));
-    }
-
-    @Test
-    void exposesOnlyCheckoutAndTicketResponseFields() {
-        assertEquals(Set.of("paymentId", "status", "completed", "ticket"), publicFields(CheckoutResponse.class));
-        assertEquals(Set.of("id", "code", "issuedAt"), publicFields(CheckoutResponse.TicketResponse.class));
-    }
-
-    private static void assertIncomplete(Optional<TicketInfo> ticket) {
-        CheckoutResponse response = new CheckoutResponse(new CheckoutResult(PAYMENT_ID, PaymentStatus.APPROVED, false, ticket));
         assertFalse(response.completed);
         assertNull(response.ticket);
+    }
+
+    static Stream<Arguments> unusableTickets() {
+        return Stream.of(
+                Arguments.of("bilet yok", Optional.empty()),
+                Arguments.of("bilet alanı boş", null),
+                Arguments.of("bilet kimliği yok", Optional.of(new TicketInfo(null, CODE, ISSUED_AT))),
+                Arguments.of("kod bilet kodu değil", Optional.of(new TicketInfo(TICKET_ID, "provider-reference", ISSUED_AT))),
+                Arguments.of("düzenlenme zamanı yok", Optional.of(new TicketInfo(TICKET_ID, CODE, null))));
+    }
+
+    @Test
+    void rejectsAMissingResult() {
+        assertThrows(IllegalArgumentException.class, () -> new CheckoutResponse(null));
+    }
+
+    @Test
+    void rejectsAResultWithoutAPaymentId() {
+        CheckoutResult result = new CheckoutResult(null, PaymentStatus.PENDING, true, Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> new CheckoutResponse(result));
+    }
+
+    @Test
+    void rejectsAResultWithoutAStatus() {
+        CheckoutResult result = new CheckoutResult(PAYMENT_ID, null, true, Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> new CheckoutResponse(result));
+    }
+
+    @Test
+    void exposesOnlyCheckoutResponseFields() {
+        assertEquals(Set.of("paymentId", "status", "completed", "ticket"), publicFields(CheckoutResponse.class));
+    }
+
+    @Test
+    void exposesOnlyPublicTicketFields() {
+        assertEquals(Set.of("id", "code", "issuedAt"), publicFields(CheckoutResponse.TicketResponse.class));
     }
 
     private static Set<String> publicFields(Class<?> type) {

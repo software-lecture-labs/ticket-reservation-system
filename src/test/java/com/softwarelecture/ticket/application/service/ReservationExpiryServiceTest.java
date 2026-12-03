@@ -17,10 +17,35 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ReservationExpiryServiceTest {
     private static final Instant NOW = Instant.parse("2030-01-01T12:00:00Z");
 
+    private final List<UUID> due = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    private final List<Object> query = new ArrayList<>();
+    private final List<UUID> expired = new ArrayList<>();
+    private UUID failing;
+
     @Test
-    void sweepAsksForDueHoldsAtTheCurrentTimeAndContinuesAfterAFailure() {
-        List<UUID> due = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-        List<Object> query = new ArrayList<>();
+    void sweepAsksForAtMostOneHundredDueHoldsAtTheCurrentTime() {
+        sweep();
+
+        assertEquals(List.of(NOW, 100), query);
+    }
+
+    @Test
+    void sweepExpiresEveryDueHold() {
+        sweep();
+
+        assertEquals(due, expired);
+    }
+
+    @Test
+    void sweepContinuesAfterAFailure() {
+        failing = due.get(1);
+
+        sweep();
+
+        assertEquals(due, expired);
+    }
+
+    private void sweep() {
         ReservationRepository reservations = ReservationRepository.class.cast(Proxy.newProxyInstance(
                 ReservationRepository.class.getClassLoader(), new Class<?>[]{ReservationRepository.class},
                 (proxy, method, args) -> {
@@ -29,12 +54,11 @@ class ReservationExpiryServiceTest {
                     query.add(args[1]);
                     return due;
                 }));
-        List<UUID> expired = new ArrayList<>();
         ReservationService service = new ReservationService() {
             @Override
             public boolean expire(UUID id) {
                 expired.add(id);
-                if (id.equals(due.get(1))) {
+                if (id.equals(failing)) {
                     throw new IllegalStateException("deneme hatası");
                 }
                 return true;
@@ -52,8 +76,5 @@ class ReservationExpiryServiceTest {
         } finally {
             logger.setLevel(previous);
         }
-
-        assertEquals(List.of(NOW, 100), query);
-        assertEquals(due, expired);
     }
 }

@@ -1,7 +1,9 @@
 package com.softwarelecture.ticket.application.service;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -17,6 +19,10 @@ class PasswordHasherTest {
     @Test
     void verifiesLegacyUnicodeHash() {
         assertTrue(PasswordHasher.matches(PASSWORD, LEGACY));
+    }
+
+    @Test
+    void rejectsAWrongPasswordForALegacyHash() {
         assertFalse(PasswordHasher.matches(PASSWORD + "x", LEGACY));
     }
 
@@ -34,11 +40,17 @@ class PasswordHasherTest {
         assertFalse(PasswordHasher.matches(prefix + Character.MIN_HIGH_SURROGATE, stored));
     }
 
-    @Test
-    void rejectsUnsupportedParameters() {
-        assertFalse(PasswordHasher.matches(PASSWORD, LEGACY.replace("SHA256", "SHA1")));
-        assertFalse(PasswordHasher.matches(PASSWORD, LEGACY.replace("600000", "2147483647")));
-        assertFalse(PasswordHasher.matches(PASSWORD, LEGACY.replace("600000", "zero")));
-        assertFalse(PasswordHasher.matches(PASSWORD, LEGACY.replace("DtDLKT/dxBlt21t1impsVFgv3OYSF0wbgZ89SAty9sc=", "AA==")));
+    @ParameterizedTest
+    @MethodSource("unsupportedParameters")
+    void rejectsUnsupportedParameters(String hash) {
+        assertFalse(PasswordHasher.matches(PASSWORD, hash));
+    }
+
+    static Stream<String> unsupportedParameters() {
+        return Stream.of(
+                LEGACY.replace("SHA256", "SHA1"),
+                LEGACY.replace("600000", "2147483647"),
+                LEGACY.replace("600000", "zero"),
+                LEGACY.replace("DtDLKT/dxBlt21t1impsVFgv3OYSF0wbgZ89SAty9sc=", "AA=="));
     }
 }

@@ -25,8 +25,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -71,16 +74,21 @@ class RefundTransactionsTest {
     }
 
     @Test
-    void completionReleasesTheReservationAndInvalidatesTheTicketOnce() {
-        Payment payment = approvedPayment();
-        ticket = Ticket.issue(payment, NOW);
-        RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
-        transactions.recordProviderResult(attempt.refundId(), new Result(Outcome.APPROVED, "refund-reference"));
+    void completionReleasesTheReservationAndInvalidatesTheTicket() {
+        RefundResult attempt = providerApprovedRefundWithTicket();
 
-        assertEquals(RefundStatus.COMPLETED, transactions.complete(attempt.refundId()).status());
         assertEquals(RefundStatus.COMPLETED, transactions.complete(attempt.refundId()).status());
         assertEquals(List.of("charge"), completedReferences);
         assertFalse(ticket.isValid());
+    }
+
+    @Test
+    void repeatedCompletionReleasesTheReservationOnlyOnce() {
+        RefundResult attempt = providerApprovedRefundWithTicket();
+        transactions.complete(attempt.refundId());
+
+        assertEquals(RefundStatus.COMPLETED, transactions.complete(attempt.refundId()).status());
+        assertEquals(List.of("charge"), completedReferences);
     }
 
     @Test
@@ -89,6 +97,11 @@ class RefundTransactionsTest {
         RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
 
         assertKind(DomainException.Kind.CONFLICT, () -> transactions.complete(attempt.refundId()));
+        assertTrue(completedReferences.isEmpty());
+    }
+
+    @Test
+    void completionReportsAnUnknownRefund() {
         assertKind(DomainException.Kind.NOT_FOUND, () -> transactions.complete(new UUID(0, 9)));
         assertTrue(completedReferences.isEmpty());
     }
@@ -124,12 +137,10 @@ class RefundTransactionsTest {
     }
 
     @Test
-    void createsAndReplaysCompensationUsingServerGeneratedKey() {
-        Payment payment = pendingPayment();
-        payment.requireCompensation("charge", NOW);
+    void createsCompensationUsingAServerGeneratedKey() {
+        Payment payment = compensationRequiredPayment();
 
         RefundResult initial = transactions.beginCompensation(payment.getId());
-        RefundResult replay = transactions.beginCompensation(payment.getId());
         Refund refund = refunds.rows.getFirst();
 
         assertTrue(initial.newAttempt());
@@ -138,20 +149,56 @@ class RefundTransactionsTest {
         assertNull(refund.getRequestedByUserId());
         assertEquals("compensation:" + payment.getId(), refund.getIdempotencyKey());
         assertEquals(AMOUNT, refund.getAmount());
+    }
+
+    @Test
+    void compensationReplayReturnsTheSameRefund() {
+        Payment payment = compensationRequiredPayment();
+        RefundResult initial = transactions.beginCompensation(payment.getId());
+
+        RefundResult replay = transactions.beginCompensation(payment.getId());
+
         assertEquals(initial.refundId(), replay.refundId());
         assertFalse(replay.newAttempt());
-        assertEquals(Optional.of(replay), transactions.findExistingCompensation(payment.getId()));
         assertEquals(1, refunds.rows.size());
     }
 
     @Test
-    void rejectsWrongUserAndInvalidKey() {
+    void compensationRecoveryReadReturnsTheSameResultAsAReplay() {
+        Payment payment = compensationRequiredPayment();
+        transactions.beginCompensation(payment.getId());
+        RefundResult replay = transactions.beginCompensation(payment.getId());
+
+        assertEquals(Optional.of(replay), transactions.findExistingCompensation(payment.getId()));
+    }
+
+    @Test
+    void rejectsAnotherUser() {
         Payment payment = approvedPayment();
+
         assertKind(DomainException.Kind.FORBIDDEN, () -> transactions.begin(OTHER_USER, payment.getId(), KEY));
-        assertKind(DomainException.Kind.UNAUTHENTICATED, () -> transactions.begin(null, payment.getId(), KEY));
-        assertKind(DomainException.Kind.VALIDATION, () -> transactions.begin(OWNER, payment.getId(), " "));
-        assertKind(DomainException.Kind.VALIDATION, () -> transactions.begin(OWNER, payment.getId(), "x".repeat(256)));
         assertTrue(refunds.rows.isEmpty());
+    }
+
+    @Test
+    void rejectsAnUnauthenticatedUser() {
+        Payment payment = approvedPayment();
+
+        assertKind(DomainException.Kind.UNAUTHENTICATED, () -> transactions.begin(null, payment.getId(), KEY));
+        assertTrue(refunds.rows.isEmpty());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidKeys")
+    void rejectsAnInvalidKey(String key) {
+        Payment payment = approvedPayment();
+
+        assertKind(DomainException.Kind.VALIDATION, () -> transactions.begin(OWNER, payment.getId(), key));
+        assertTrue(refunds.rows.isEmpty());
+    }
+
+    static Stream<String> invalidKeys() {
+        return Stream.of(" ", "x".repeat(256));
     }
 
     @Test
@@ -172,88 +219,177 @@ class RefundTransactionsTest {
     void replaysSameKeyWithoutCreatingAnotherRefund() {
         Payment payment = approvedPayment();
         RefundResult initial = transactions.begin(OWNER, payment.getId(), KEY);
+
         RefundResult replay = transactions.begin(OWNER, payment.getId(), KEY);
 
         assertEquals(initial.refundId(), replay.refundId());
         assertFalse(replay.newAttempt());
-        assertEquals(Optional.of(replay), transactions.findExisting(OWNER, payment.getId(), KEY));
         assertEquals(1, refunds.rows.size());
     }
 
     @Test
-    void rejectsSameKeyForAnotherPaymentInBeginAndRecovery() {
+    void recoveryReadReturnsTheSameResultAsAReplay() {
+        Payment payment = approvedPayment();
+        transactions.begin(OWNER, payment.getId(), KEY);
+        RefundResult replay = transactions.begin(OWNER, payment.getId(), KEY);
+
+        assertEquals(Optional.of(replay), transactions.findExisting(OWNER, payment.getId(), KEY));
+    }
+
+    @Test
+    void rejectsSameKeyForAnotherPayment() {
         Payment first = approvedPayment();
         Payment second = approvedPayment();
         transactions.begin(OWNER, first.getId(), KEY);
 
         assertKind(DomainException.Kind.CONFLICT, () -> transactions.begin(OWNER, second.getId(), KEY));
-        assertKind(DomainException.Kind.CONFLICT, () -> transactions.findExisting(OWNER, second.getId(), KEY));
         assertEquals(1, refunds.rows.size());
     }
 
     @Test
-    void blocksAnotherKeyForActiveAndCompletedRefunds() {
+    void recoveryReadRejectsSameKeyForAnotherPayment() {
+        Payment first = approvedPayment();
+        Payment second = approvedPayment();
+        transactions.begin(OWNER, first.getId(), KEY);
+
+        assertKind(DomainException.Kind.CONFLICT, () -> transactions.findExisting(OWNER, second.getId(), KEY));
+    }
+
+    @Test
+    void activeRefundBlocksAnotherKey() {
         Payment payment = approvedPayment();
         transactions.begin(OWNER, payment.getId(), KEY);
-        assertKind(DomainException.Kind.CONFLICT, () -> transactions.begin(OWNER, payment.getId(), "second-key"));
 
-        Refund refund = refunds.rows.getFirst();
-        refund.approveByProvider("refund-reference", NOW);
-        refund.complete(NOW);
         assertKind(DomainException.Kind.CONFLICT, () -> transactions.begin(OWNER, payment.getId(), "second-key"));
+    }
+
+    @Test
+    void completedRefundBlocksAnotherKey() {
+        Payment payment = completedRefundPayment();
+
+        assertKind(DomainException.Kind.CONFLICT, () -> transactions.begin(OWNER, payment.getId(), "second-key"));
+        assertEquals(1, refunds.rows.size());
+    }
+
+    @Test
+    void completedRefundIsReplayedWithItsReference() {
+        Payment payment = completedRefundPayment();
+
         RefundResult replay = transactions.begin(OWNER, payment.getId(), KEY);
+
         assertEquals(RefundStatus.COMPLETED, replay.status());
         assertEquals(Optional.of("refund-reference"), replay.providerReference());
         assertFalse(replay.newAttempt());
-        assertEquals(1, refunds.rows.size());
     }
 
     @Test
-    void blocksAnotherRefundKeyWhenProviderOutcomeIsUnknown() {
-        Payment payment = approvedPayment();
-        RefundResult pending = transactions.begin(OWNER, payment.getId(), KEY);
-        transactions.recordProviderResult(pending.refundId(), new Result(Outcome.UNAVAILABLE, null));
+    void unknownProviderOutcomeBlocksAnotherKey() {
+        Payment payment = unknownRefundPayment();
 
         assertKind(DomainException.Kind.CONFLICT, () -> transactions.begin(OWNER, payment.getId(), "replacement-key"));
-        assertEquals(RefundStatus.UNKNOWN, transactions.begin(OWNER, payment.getId(), KEY).status());
         assertEquals(1, refunds.rows.size());
     }
 
     @Test
-    void allowsNewNormalKeyAfterDefinitiveDecline() {
-        Payment payment = approvedPayment();
-        transactions.begin(OWNER, payment.getId(), KEY);
-        refunds.rows.getFirst().decline(NOW);
+    void originalKeyReplaysTheUnknownOutcome() {
+        Payment payment = unknownRefundPayment();
+
+        assertEquals(RefundStatus.UNKNOWN, transactions.begin(OWNER, payment.getId(), KEY).status());
+    }
+
+    @Test
+    void originalKeyReplaysADefinitiveDecline() {
+        Payment payment = declinedRefundPayment();
 
         assertEquals(RefundStatus.DECLINED, transactions.begin(OWNER, payment.getId(), KEY).status());
+    }
+
+    @Test
+    void newKeyStartsANewRefundAfterADefinitiveDecline() {
+        Payment payment = declinedRefundPayment();
+
         assertTrue(transactions.begin(OWNER, payment.getId(), "second-key").newAttempt());
         assertEquals(2, refunds.rows.size());
     }
 
     @Test
-    void propagatesWriteFailureWithoutRecoveryInTheFailedCall() {
+    void writeFailurePropagatesWithoutRecoveryInTheFailedCall() {
         Payment payment = approvedPayment();
         PersistenceException failure = new PersistenceException("Insert failed");
         refunds.writeFailure = failure;
 
         assertSame(failure, assertThrows(PersistenceException.class, () -> transactions.begin(OWNER, payment.getId(), KEY)));
         assertEquals(1, refunds.keyReads);
+    }
+
+    @Test
+    void separateReadAfterAWriteFailureFindsNoRefund() {
+        Payment payment = approvedPayment();
+        refunds.writeFailure = new PersistenceException("Insert failed");
+        assertThrows(PersistenceException.class, () -> transactions.begin(OWNER, payment.getId(), KEY));
+
         assertTrue(transactions.findExisting(OWNER, payment.getId(), KEY).isEmpty());
         assertEquals(2, refunds.keyReads);
     }
 
     @Test
-    void recordsProviderApprovalWithoutCompletingAndPreservesOriginalRefundReference() {
+    void recordsProviderApprovalWithoutCompleting() {
         Payment payment = approvedPayment();
         RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
+
         RefundResult approved = transactions.recordProviderResult(
                 attempt.refundId(), new Result(Outcome.APPROVED, "provider-refund-reference"));
 
         assertEquals(RefundStatus.PROVIDER_APPROVED, approved.status());
         assertEquals(Optional.of("provider-refund-reference"), approved.providerReference());
+    }
+
+    @Test
+    void secondApprovalIsRejectedAndTheOriginalReferenceIsKept() {
+        Payment payment = approvedPayment();
+        RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
+        transactions.recordProviderResult(attempt.refundId(), new Result(Outcome.APPROVED, "provider-refund-reference"));
+
         assertKind(DomainException.Kind.CONFLICT, () -> transactions.recordProviderResult(
                 attempt.refundId(), new Result(Outcome.APPROVED, "another-reference")));
         assertEquals("provider-refund-reference", refunds.rows.getFirst().getProviderReference());
+    }
+
+    private RefundResult providerApprovedRefundWithTicket() {
+        Payment payment = approvedPayment();
+        ticket = Ticket.issue(payment, NOW);
+        RefundResult attempt = transactions.begin(OWNER, payment.getId(), KEY);
+        transactions.recordProviderResult(attempt.refundId(), new Result(Outcome.APPROVED, "refund-reference"));
+        return attempt;
+    }
+
+    private Payment compensationRequiredPayment() {
+        Payment payment = pendingPayment();
+        payment.requireCompensation("charge", NOW);
+        return payment;
+    }
+
+    private Payment completedRefundPayment() {
+        Payment payment = approvedPayment();
+        transactions.begin(OWNER, payment.getId(), KEY);
+        Refund refund = refunds.rows.getFirst();
+        refund.approveByProvider("refund-reference", NOW);
+        refund.complete(NOW);
+        return payment;
+    }
+
+    private Payment unknownRefundPayment() {
+        Payment payment = approvedPayment();
+        RefundResult pending = transactions.begin(OWNER, payment.getId(), KEY);
+        transactions.recordProviderResult(pending.refundId(), new Result(Outcome.UNAVAILABLE, null));
+        return payment;
+    }
+
+    private Payment declinedRefundPayment() {
+        Payment payment = approvedPayment();
+        transactions.begin(OWNER, payment.getId(), KEY);
+        refunds.rows.getFirst().decline(NOW);
+        return payment;
     }
 
     private Payment pendingPayment() {

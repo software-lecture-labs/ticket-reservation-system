@@ -57,7 +57,7 @@ class ResourceInjectionTest {
     }
 
     @Test
-    void healthReportsUpOnlyWhenTheCatalogCanBeRead() {
+    void healthReportsUpWhenTheCatalogCanBeRead() {
         HealthResource healthy = new HealthResource();
         healthy.inject(new EventService() {
             @Override
@@ -65,8 +65,12 @@ class ResourceInjectionTest {
                 return List.of();
             }
         });
-        assertEquals(Map.of("status", "UP", "database", "UP"), healthy.health());
 
+        assertEquals(Map.of("status", "UP", "database", "UP"), healthy.health());
+    }
+
+    @Test
+    void healthFailsWhenTheCatalogCannotBeRead() {
         IllegalStateException outage = new IllegalStateException("veritabanı yok");
         HealthResource broken = new HealthResource();
         broken.inject(new EventService() {
@@ -75,6 +79,7 @@ class ResourceInjectionTest {
                 throw outage;
             }
         });
+
         assertSame(outage, assertThrows(IllegalStateException.class, broken::health));
     }
 
@@ -132,7 +137,30 @@ class ResourceInjectionTest {
     }
 
     @Test
-    void authResourceKeepsTheSessionTokenAndRejectsAnEmptyRegistration() {
+    void authResourceKeepsTheSessionToken() {
+        AuthResource resource = authResource();
+        HttpServletRequest request = sessionRequest();
+
+        assertEquals(resource.csrf(request), resource.csrf(request));
+    }
+
+    @Test
+    void authResourceRejectsAnEmptyRegistration() {
+        AuthResource resource = authResource();
+
+        DomainException error = assertThrows(DomainException.class, () -> resource.register(null));
+
+        assertEquals(DomainException.Kind.VALIDATION, error.getKind());
+    }
+
+    private static AuthResource authResource() {
+        AuthResource resource = new AuthResource();
+        resource.inject(new CurrentAccount(), null, null);
+        return resource;
+    }
+
+    /** Her çağrıda aynı oturumu veren istek; oturum yalnız öznitelik okuyup yazar. */
+    private static HttpServletRequest sessionRequest() {
         Map<String, Object> attributes = new HashMap<>();
         HttpSession session = HttpSession.class.cast(Proxy.newProxyInstance(HttpSession.class.getClassLoader(),
                 new Class<?>[]{HttpSession.class}, (proxy, method, args) -> switch (method.getName()) {
@@ -140,17 +168,11 @@ class ResourceInjectionTest {
                     case "setAttribute" -> attributes.put((String) args[0], args[1]);
                     default -> throw new AssertionError(method.getName());
                 }));
-        HttpServletRequest request = HttpServletRequest.class.cast(Proxy.newProxyInstance(
+        return HttpServletRequest.class.cast(Proxy.newProxyInstance(
                 HttpServletRequest.class.getClassLoader(), new Class<?>[]{HttpServletRequest.class},
                 (proxy, method, args) -> {
                     assertEquals("getSession", method.getName());
                     return session;
                 }));
-        AuthResource resource = new AuthResource();
-        resource.inject(new CurrentAccount(), null, null);
-
-        assertEquals(resource.csrf(request), resource.csrf(request));
-        DomainException error = assertThrows(DomainException.class, () -> resource.register(null));
-        assertEquals(DomainException.Kind.VALIDATION, error.getKind());
     }
 }

@@ -10,15 +10,26 @@ class VenueTest {
     @Test
     void createTrimsValues() {
         Venue venue = Venue.create(" Ankara Sahne ", " Ankara ", " Kızılay ");
+
         assertEquals("Ankara Sahne", venue.getName());
         assertEquals("Ankara", venue.getCity());
         assertEquals("Kızılay", venue.getAddress());
     }
 
     @Test
-    void rejectsBlankNullOrTooLongValues() {
+    void rejectsBlankName() {
         assertThrows(DomainException.class, () -> Venue.create(" ", "Ankara", "Kızılay"));
+    }
+
+    @Test
+    void rejectsMissingCity() {
         assertThrows(DomainException.class, () -> Venue.create("Sahne", null, "Kızılay"));
-        assertThrows(DomainException.class, () -> Venue.create("Sahne", "Ankara", "a".repeat(301)));
+    }
+
+    @Test
+    void rejectsTooLongAddress() {
+        String address = "a".repeat(301);
+
+        assertThrows(DomainException.class, () -> Venue.create("Sahne", "Ankara", address));
     }
 }

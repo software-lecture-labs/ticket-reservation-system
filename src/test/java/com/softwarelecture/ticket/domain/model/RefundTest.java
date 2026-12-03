@@ -4,7 +4,14 @@ import com.softwarelecture.ticket.domain.exception.DomainException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -40,8 +47,7 @@ class RefundTest {
 
     @Test
     void createsSystemCompensationWithoutAUserRequester() {
-        Payment payment = payment(AMOUNT);
-        payment.requireCompensation("original-charge", NOW);
+        Payment payment = compensationRequiredPayment();
         Refund refund = Refund.forCompensation(payment, KEY, NOW);
 
         assertEquals(payment.getId(), refund.getPaymentId());
@@ -49,106 +55,205 @@ class RefundTest {
         assertNull(refund.getRequestedByUserId());
         assertEquals(AMOUNT, refund.getAmount());
         assertEquals(RefundStatus.PENDING, refund.getStatus());
-        assertEquals(DomainException.Kind.CONFLICT,
-                assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, KEY, NOW)).getKind());
-        assertEquals(DomainException.Kind.CONFLICT, assertThrows(DomainException.class,
-                () -> Refund.forCompensation(approvedPayment(AMOUNT), KEY, NOW)).getKind());
     }
 
     @Test
-    void requiresAuthenticatedPaymentOwnerForNormalRefund() {
+    void paymentAwaitingCompensationCannotGetANormalRefund() {
+        Payment payment = compensationRequiredPayment();
+
+        assertEquals(DomainException.Kind.CONFLICT,
+                assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, KEY, NOW)).getKind());
+    }
+
+    @Test
+    void approvedPaymentCannotGetACompensation() {
         Payment payment = approvedPayment(AMOUNT);
+
+        assertEquals(DomainException.Kind.CONFLICT,
+                assertThrows(DomainException.class, () -> Refund.forCompensation(payment, KEY, NOW)).getKind());
+    }
+
+    @Test
+    void normalRefundRequiresAnAuthenticatedUser() {
+        Payment payment = approvedPayment(AMOUNT);
+
         assertEquals(DomainException.Kind.UNAUTHENTICATED,
                 assertThrows(DomainException.class, () -> Refund.request(payment, null, KEY, NOW)).getKind());
+    }
+
+    @Test
+    void normalRefundRequiresThePaymentOwner() {
+        Payment payment = approvedPayment(AMOUNT);
+
         assertEquals(DomainException.Kind.FORBIDDEN,
                 assertThrows(DomainException.class, () -> Refund.request(payment, OTHER_USER, KEY, NOW)).getKind());
     }
 
     @Test
-    void acceptsAFreeTicketRefundButRejectsAMissingPayment() {
+    void acceptsAFreeTicketRefund() {
         assertEquals(0, Refund.request(approvedPayment(BigDecimal.ZERO), OWNER, KEY, NOW).getAmount().signum());
+    }
+
+    @Test
+    void rejectsAMissingPayment() {
         assertEquals(DomainException.Kind.VALIDATION,
                 assertThrows(DomainException.class, () -> Refund.request(null, OWNER, KEY, NOW)).getKind());
     }
 
-    @Test
-    void rejectsMissingBlankOrOversizedKey() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "  ")
+    void rejectsMissingOrBlankKey(String key) {
         Payment payment = approvedPayment(AMOUNT);
-        assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, null, NOW));
-        assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, "  ", NOW));
-        assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, "a".repeat(256), NOW));
+
+        assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, key, NOW));
+    }
+
+    @Test
+    void rejectsOversizedKey() {
+        Payment payment = approvedPayment(AMOUNT);
+        String key = "a".repeat(256);
+
+        assertThrows(DomainException.class, () -> Refund.request(payment, OWNER, key, NOW));
     }
 
     @Test
     void acceptsDefinitiveDeclineFromPending() {
         Refund refund = refund();
+
         refund.decline(LATER);
 
         assertEquals(RefundStatus.DECLINED, refund.getStatus());
         assertEquals(LATER, refund.getUpdatedAt());
         assertNull(refund.getProviderReference());
+    }
+
+    @Test
+    void declinedRefundCannotBeApproved() {
+        Refund refund = refund();
+        refund.decline(LATER);
+
         assertThrows(DomainException.class, () -> refund.approveByProvider(REFERENCE, LATER));
     }
 
     @Test
-    void reconcilesUnknownUsingTheOriginalRefundIdentity() {
-        Refund approved = refund();
-        UUID operationId = approved.getId();
-        approved.markUnknown(LATER);
+    void unknownRefundHasNoProviderReference() {
+        Refund refund = refund();
 
-        assertEquals(RefundStatus.UNKNOWN, approved.getStatus());
-        assertNull(approved.getProviderReference());
-        assertThrows(DomainException.class, () -> approved.markUnknown(LATER));
-        approved.approveByProvider(REFERENCE, LATER);
-        assertEquals(RefundStatus.PROVIDER_APPROVED, approved.getStatus());
-        assertEquals(operationId, approved.getId());
-        assertEquals(REFERENCE, approved.getProviderReference());
+        refund.markUnknown(LATER);
 
-        Refund declined = refund();
-        declined.markUnknown(LATER);
-        declined.decline(LATER);
-        assertEquals(RefundStatus.DECLINED, declined.getStatus());
+        assertEquals(RefundStatus.UNKNOWN, refund.getStatus());
+        assertNull(refund.getProviderReference());
     }
 
     @Test
-    void requiresApprovalBeforeCompletionAndPreservesReferenceOnCompletion() {
+    void refundCannotBeMarkedUnknownTwice() {
         Refund refund = refund();
+        refund.markUnknown(LATER);
+
+        assertThrows(DomainException.class, () -> refund.markUnknown(LATER));
+    }
+
+    @Test
+    void unknownRefundIsApprovedUnderItsOriginalIdentity() {
+        Refund refund = refund();
+        UUID operationId = refund.getId();
+        refund.markUnknown(LATER);
+
+        refund.approveByProvider(REFERENCE, LATER);
+
+        assertEquals(RefundStatus.PROVIDER_APPROVED, refund.getStatus());
+        assertEquals(operationId, refund.getId());
+        assertEquals(REFERENCE, refund.getProviderReference());
+    }
+
+    @Test
+    void unknownRefundCanBeDeclined() {
+        Refund refund = refund();
+        refund.markUnknown(LATER);
+
+        refund.decline(LATER);
+
+        assertEquals(RefundStatus.DECLINED, refund.getStatus());
+    }
+
+    @Test
+    void refundCannotBeCompletedBeforeApproval() {
+        Refund refund = refund();
+
         assertThrows(DomainException.class, () -> refund.complete(NOW));
+    }
+
+    @Test
+    void approvedRefundCannotBeApprovedAgain() {
+        Refund refund = refund();
         refund.approveByProvider(REFERENCE, NOW);
 
         assertThrows(DomainException.class, () -> refund.approveByProvider("another-reference", NOW));
+    }
+
+    @Test
+    void completionPreservesTheProviderReference() {
+        Refund refund = refund();
+        refund.approveByProvider(REFERENCE, NOW);
+
         refund.complete(LATER);
+
         assertEquals(RefundStatus.COMPLETED, refund.getStatus());
         assertEquals(REFERENCE, refund.getProviderReference());
         assertEquals(LATER, refund.getUpdatedAt());
     }
 
-    @Test
-    void completedRefundIsTerminal() {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("transitionsAfterCompletion")
+    void completedRefundIsTerminal(String reason, Consumer<Refund> action) {
         Refund refund = refund();
         refund.approveByProvider(REFERENCE, NOW);
         refund.complete(LATER);
 
-        assertThrows(DomainException.class, () -> refund.complete(LATER));
-        assertThrows(DomainException.class, () -> refund.decline(LATER));
-        assertThrows(DomainException.class, () -> refund.markUnknown(LATER));
-        assertThrows(DomainException.class, () -> refund.approveByProvider("another-reference", LATER));
+        assertThrows(DomainException.class, () -> action.accept(refund));
         assertEquals(RefundStatus.COMPLETED, refund.getStatus());
         assertEquals(REFERENCE, refund.getProviderReference());
     }
 
-    @Test
-    void rejectsInvalidProviderReferenceAndBackdatedUpdate() {
+    static Stream<Arguments> transitionsAfterCompletion() {
+        return Stream.of(
+                Arguments.of("yeniden tamamlama", action(refund -> refund.complete(LATER))),
+                Arguments.of("ret", action(refund -> refund.decline(LATER))),
+                Arguments.of("belirsiz", action(refund -> refund.markUnknown(LATER))),
+                Arguments.of("yeniden onay", action(refund -> refund.approveByProvider("another-reference", LATER))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidApprovals")
+    void rejectsInvalidProviderReferenceAndBackdatedUpdate(String reason, Consumer<Refund> action) {
         Refund refund = refund();
-        assertThrows(DomainException.class, () -> refund.approveByProvider(" ", LATER));
-        assertThrows(DomainException.class, () -> refund.approveByProvider(REFERENCE, NOW.minusSeconds(1)));
+
+        assertThrows(DomainException.class, () -> action.accept(refund));
         assertEquals(RefundStatus.PENDING, refund.getStatus());
         assertEquals(NOW, refund.getUpdatedAt());
         assertNull(refund.getProviderReference());
     }
 
+    static Stream<Arguments> invalidApprovals() {
+        return Stream.of(
+                Arguments.of("referans boş", action(refund -> refund.approveByProvider(" ", LATER))),
+                Arguments.of("zaman geriye dönük",
+                        action(refund -> refund.approveByProvider(REFERENCE, NOW.minusSeconds(1)))));
+    }
+
+    private static Consumer<Refund> action(Consumer<Refund> action) {
+        return action;
+    }
+
     private static Refund refund() {
         return Refund.request(approvedPayment(AMOUNT), OWNER, KEY, NOW);
+    }
+
+    private static Payment compensationRequiredPayment() {
+        Payment payment = payment(AMOUNT);
+        payment.requireCompensation("original-charge", NOW);
+        return payment;
     }
 
     private static Payment approvedPayment(BigDecimal amount) {

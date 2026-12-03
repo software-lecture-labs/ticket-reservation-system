@@ -14,7 +14,6 @@ import com.softwarelecture.ticket.domain.port.PaymentGateway.Result;
 import com.softwarelecture.ticket.domain.repository.PaymentRepository;
 import com.softwarelecture.ticket.domain.repository.ReservationRepository;
 import com.softwarelecture.ticket.domain.repository.TicketRepository;
-import com.softwarelecture.ticket.presentation.rest.dto.CheckoutResponse;
 import jakarta.persistence.PersistenceException;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -24,7 +23,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -69,26 +72,46 @@ class CheckoutTransactionsTest {
     }
 
     @Test
-    void rejectsNonOwnerAndMissingReservation() {
+    void rejectsNonOwner() {
         assertKind(DomainException.Kind.FORBIDDEN, () -> checkout.begin(OTHER_USER, first.getId(), KEY));
+        assertTrue(payments.rows.isEmpty());
+    }
+
+    @Test
+    void rejectsMissingReservation() {
         assertKind(DomainException.Kind.NOT_FOUND, () -> checkout.begin(OWNER, new UUID(0, 3), KEY));
         assertTrue(payments.rows.isEmpty());
     }
 
     @Test
-    void ownershipIsRequiredForBothReplayAndRecoveryReads() {
+    void ownershipIsRequiredForReplay() {
         checkout.begin(OWNER, first.getId(), KEY);
 
         assertKind(DomainException.Kind.FORBIDDEN, () -> checkout.begin(OTHER_USER, first.getId(), KEY));
-        assertKind(DomainException.Kind.FORBIDDEN, () -> checkout.findExisting(OTHER_USER, first.getId(), KEY));
         assertEquals(1, payments.rows.size());
     }
 
     @Test
-    void rejectsInvalidKeysAndUnauthenticatedUser() {
-        assertKind(DomainException.Kind.VALIDATION, () -> checkout.begin(OWNER, first.getId(), " "));
-        assertKind(DomainException.Kind.VALIDATION, () -> checkout.begin(OWNER, first.getId(), null));
-        assertKind(DomainException.Kind.VALIDATION, () -> checkout.begin(OWNER, first.getId(), "a".repeat(256)));
+    void ownershipIsRequiredForRecoveryReads() {
+        checkout.begin(OWNER, first.getId(), KEY);
+
+        assertKind(DomainException.Kind.FORBIDDEN, () -> checkout.findExisting(OTHER_USER, first.getId(), KEY));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @MethodSource("invalidKeys")
+    void rejectsInvalidKeys(String key) {
+        assertKind(DomainException.Kind.VALIDATION, () -> checkout.begin(OWNER, first.getId(), key));
+        assertTrue(payments.rows.isEmpty());
+    }
+
+    static Stream<String> invalidKeys() {
+        return Stream.of(" ", "a".repeat(256));
+    }
+
+    @Test
+    void rejectsUnauthenticatedUser() {
         assertKind(DomainException.Kind.UNAUTHENTICATED, () -> checkout.begin(null, first.getId(), KEY));
         assertTrue(payments.rows.isEmpty());
     }
@@ -96,6 +119,7 @@ class CheckoutTransactionsTest {
     @Test
     void replaysSameKeyWithoutCreatingSecondAttempt() {
         CheckoutResult initial = checkout.begin(OWNER, first.getId(), KEY);
+
         CheckoutResult replay = checkout.begin(OWNER, first.getId(), KEY);
 
         assertEquals(initial.paymentId(), replay.paymentId());
@@ -103,65 +127,97 @@ class CheckoutTransactionsTest {
         assertFalse(replay.newAttempt());
         assertTrue(replay.ticket().isEmpty());
         assertEquals(1, payments.rows.size());
+    }
+
+    @Test
+    void recoveryReadReturnsTheSameResultAsAReplay() {
+        checkout.begin(OWNER, first.getId(), KEY);
+        CheckoutResult replay = checkout.begin(OWNER, first.getId(), KEY);
+
         assertEquals(Optional.of(replay), checkout.findExisting(OWNER, first.getId(), KEY));
     }
 
     @Test
     void rejectsSameKeyForDifferentReservation() {
         checkout.begin(OWNER, first.getId(), KEY);
+
         assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, second.getId(), KEY));
-        assertKind(DomainException.Kind.CONFLICT, () -> checkout.findExisting(OWNER, second.getId(), KEY));
         assertEquals(1, payments.rows.size());
+    }
+
+    @Test
+    void recoveryReadRejectsSameKeyForDifferentReservation() {
+        checkout.begin(OWNER, first.getId(), KEY);
+
+        assertKind(DomainException.Kind.CONFLICT, () -> checkout.findExisting(OWNER, second.getId(), KEY));
     }
 
     @Test
     void replaysAConcurrentWinnerThatCommittedAfterTheKeyLookup() {
         CheckoutResult winner = checkout.begin(OWNER, first.getId(), KEY);
-
         payments.hiddenKeyReads = 1;
+
         CheckoutResult replay = checkout.begin(OWNER, first.getId(), KEY);
 
         assertEquals(winner.paymentId(), replay.paymentId());
         assertFalse(replay.newAttempt());
         assertEquals(1, payments.rows.size());
+    }
+
+    @Test
+    void concurrentWinnerBlocksAnotherKeyForTheSameReservation() {
+        checkout.begin(OWNER, first.getId(), KEY);
         payments.hiddenKeyReads = 1;
+
         assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "another-key"));
     }
 
     @Test
-    void allowsDifferentKeyOnlyAfterDefinitiveDecline() {
+    void differentKeyIsRejectedWhileAnAttemptIsLive() {
         checkout.begin(OWNER, first.getId(), KEY);
+
         assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "another-key"));
+    }
+
+    @Test
+    void originalKeyReplaysTheDecline() {
+        checkout.begin(OWNER, first.getId(), KEY);
         payments.rows.getFirst().decline(NOW);
 
         assertEquals(PaymentStatus.DECLINED, checkout.begin(OWNER, first.getId(), KEY).status());
+    }
+
+    @Test
+    void differentKeyStartsANewAttemptAfterADefinitiveDecline() {
+        checkout.begin(OWNER, first.getId(), KEY);
+        payments.rows.getFirst().decline(NOW);
+
         assertTrue(checkout.begin(OWNER, first.getId(), "another-key").newAttempt());
         assertEquals(2, payments.rows.size());
     }
 
     @Test
-    void returnsOnlyPersistedTicketInformationForApprovedReplay() {
-        checkout.begin(OWNER, first.getId(), KEY);
-        Payment payment = payments.rows.getFirst();
-        payment.approve("fake-reference", NOW);
-        assertTrue(checkout.findExisting(OWNER, first.getId(), KEY).orElseThrow().ticket().isEmpty());
+    void approvedPaymentWithoutAStoredTicketShowsNoTicket() {
+        approvedAttempt();
 
-        storedTicket = Ticket.issue(payment, NOW);
+        assertTrue(checkout.findExisting(OWNER, first.getId(), KEY).orElseThrow().ticket().isEmpty());
+    }
+
+    @Test
+    void approvedReplayReturnsOnlyTheStoredTicketInformation() {
+        storedTicket = Ticket.issue(approvedAttempt(), NOW);
+
         CheckoutResult replay = checkout.begin(OWNER, first.getId(), KEY);
+
         assertEquals(PaymentStatus.APPROVED, replay.status());
         assertFalse(replay.newAttempt());
         assertEquals(new CheckoutResult.TicketInfo(storedTicket.getId(), storedTicket.getCode(), NOW),
                 replay.ticket().orElseThrow());
-        CheckoutResponse response = new CheckoutResponse(replay);
-        assertTrue(response.completed);
-        assertEquals(storedTicket.getCode(), response.ticket.code);
     }
 
     @Test
     void replayHidesInvalidatedTicketWithoutChargingOrChangingPaymentHistory() {
-        checkout.begin(OWNER, first.getId(), KEY);
-        Payment payment = payments.rows.getFirst();
-        payment.approve("fake-reference", NOW);
+        Payment payment = approvedAttempt();
         Ticket invalidatedTicket = Ticket.issue(payment, NOW);
         String originalCode = invalidatedTicket.getCode();
         invalidatedTicket.invalidate(NOW.plusSeconds(1));
@@ -177,7 +233,6 @@ class CheckoutTransactionsTest {
                 return fail("Checkout replay must not refund the provider.");
             }
         };
-
         RefundService noCompensation = new RefundService() {
             @Override
             public RefundResult compensate(UUID paymentId) {
@@ -187,15 +242,11 @@ class CheckoutTransactionsTest {
 
         CheckoutResult replay = new CheckoutService(checkout, payments, gateway, noCompensation)
                 .checkout(OWNER, first.getId(), KEY);
-        CheckoutResponse response = new CheckoutResponse(replay);
 
         assertEquals(payment.getId(), replay.paymentId());
         assertEquals(PaymentStatus.APPROVED, replay.status());
-        assertEquals("APPROVED", response.status);
         assertFalse(replay.newAttempt());
         assertTrue(replay.ticket().isEmpty());
-        assertFalse(response.completed);
-        assertNull(response.ticket);
         assertEquals(Optional.of(replay), checkout.findExisting(OWNER, first.getId(), KEY));
         assertEquals(List.of(payment), payments.rows);
         assertEquals(PaymentStatus.APPROVED, payment.getStatus());
@@ -211,34 +262,56 @@ class CheckoutTransactionsTest {
     }
 
     @Test
-    void propagatesWriteFailureAndAllowsSeparateRead() {
+    void writeFailurePropagates() {
         PersistenceException failure = new PersistenceException("Write failed");
         payments.writeFailure = failure;
 
         assertSame(failure, assertThrows(PersistenceException.class, () -> checkout.begin(OWNER, first.getId(), KEY)));
         assertEquals(1, payments.keyReads);
+    }
+
+    @Test
+    void separateReadAfterAWriteFailureFindsNoAttempt() {
+        payments.writeFailure = new PersistenceException("Write failed");
+        assertThrows(PersistenceException.class, () -> checkout.begin(OWNER, first.getId(), KEY));
+
         assertTrue(checkout.findExisting(OWNER, first.getId(), KEY).isEmpty());
         assertEquals(2, payments.keyReads);
     }
 
     @Test
-    void recordsDecisiveDeclineAndAmbiguousResultOnExistingPayments() {
-        CheckoutResult firstAttempt = checkout.begin(OWNER, first.getId(), KEY);
-        CheckoutResult decline = checkout.recordProviderResult(firstAttempt.paymentId(), new Result(Outcome.DECLINED, null));
+    void recordsADecisiveDecline() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+
+        CheckoutResult decline = checkout.recordProviderResult(attempt.paymentId(), new Result(Outcome.DECLINED, null));
+
         assertEquals(PaymentStatus.DECLINED, decline.status());
         assertEquals(PaymentStatus.DECLINED, checkout.findExisting(OWNER, first.getId(), KEY).orElseThrow().status());
+    }
 
-        CheckoutResult secondAttempt = checkout.begin(OWNER, first.getId(), "second-key");
+    @Test
+    void recordsAnAmbiguousResultAsUnknownWithoutATicket() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+
         CheckoutResult unavailable = checkout.recordProviderResult(
-                secondAttempt.paymentId(), new Result(Outcome.UNAVAILABLE, null));
+                attempt.paymentId(), new Result(Outcome.UNAVAILABLE, null));
+
         assertEquals(PaymentStatus.UNKNOWN, unavailable.status());
-        assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "replacement-key"));
         assertTrue(unavailable.ticket().isEmpty());
+    }
+
+    @Test
+    void unknownAttemptBlocksAReplacementKey() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+        checkout.recordProviderResult(attempt.paymentId(), new Result(Outcome.UNAVAILABLE, null));
+
+        assertKind(DomainException.Kind.CONFLICT, () -> checkout.begin(OWNER, first.getId(), "replacement-key"));
     }
 
     @Test
     void approvalConfirmsTheReservationAndIssuesATicket() {
         CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+
         CheckoutResult result = checkout.recordProviderResult(
                 attempt.paymentId(), new Result(Outcome.APPROVED, "provider-reference"));
 
@@ -246,7 +319,14 @@ class CheckoutTransactionsTest {
         assertEquals("provider-reference", payments.rows.getFirst().getProviderReference());
         assertEquals(List.of(first.getId()), confirmedReservations);
         assertEquals(storedTicket.getCode(), result.ticket().orElseThrow().code());
-        assertTrue(new CheckoutResponse(result).completed);
+    }
+
+    @Test
+    void issuedTicketIsReturnedByARecoveryRead() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+        CheckoutResult result = checkout.recordProviderResult(
+                attempt.paymentId(), new Result(Outcome.APPROVED, "provider-reference"));
+
         assertEquals(result.ticket(), checkout.findExisting(OWNER, first.getId(), KEY).orElseThrow().ticket());
     }
 
@@ -265,13 +345,24 @@ class CheckoutTransactionsTest {
     }
 
     @Test
-    void compensationFallbackOnlyAppliesToUnresolvedPayments() {
+    void compensationFallbackMarksAnUnresolvedPayment() {
         CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
-        CheckoutResult fallback = checkout.requireCompensation(attempt.paymentId(), "provider-reference");
 
-        assertEquals(PaymentStatus.COMPENSATION_REQUIRED, fallback.status());
+        assertEquals(PaymentStatus.COMPENSATION_REQUIRED,
+                checkout.requireCompensation(attempt.paymentId(), "provider-reference").status());
+    }
+
+    @Test
+    void compensationFallbackDoesNotApplyToAResolvedPayment() {
+        CheckoutResult attempt = checkout.begin(OWNER, first.getId(), KEY);
+        checkout.requireCompensation(attempt.paymentId(), "provider-reference");
+
         assertKind(DomainException.Kind.CONFLICT,
                 () -> checkout.requireCompensation(attempt.paymentId(), "provider-reference"));
+    }
+
+    @Test
+    void compensationFallbackReportsAnUnknownPayment() {
         assertKind(DomainException.Kind.NOT_FOUND,
                 () -> checkout.requireCompensation(new UUID(0, 9), "provider-reference"));
     }
@@ -282,6 +373,13 @@ class CheckoutTransactionsTest {
 
         assertKind(DomainException.Kind.CONFLICT, () -> afterDeadline.begin(OWNER, first.getId(), KEY));
         assertTrue(payments.rows.isEmpty());
+    }
+
+    private Payment approvedAttempt() {
+        checkout.begin(OWNER, first.getId(), KEY);
+        Payment payment = payments.rows.getFirst();
+        payment.approve("fake-reference", NOW);
+        return payment;
     }
 
     private static Reservation reservation() {

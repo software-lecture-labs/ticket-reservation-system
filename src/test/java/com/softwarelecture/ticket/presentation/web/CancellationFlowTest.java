@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,15 +66,25 @@ class CancellationFlowTest {
     }
 
     @Test
-    void aNewRefundKeyIsUsedOnlyAfterADefinitiveDecline() {
+    void retryingWithoutADeclineReusesTheSameRefundKey() {
         flow().refund(owner, reservationId);
-        flow().refund(owner, reservationId);
-        declinedRefunds = 1;
         flow().refund(owner, reservationId);
 
         assertEquals(refundKeys.get(0), refundKeys.get(1));
-        assertEquals(CancellationFlow.refundKey(paymentId, 1), refundKeys.get(2));
-        assertTrue(refundKeys.get(2).length() <= 255);
+    }
+
+    @Test
+    void aNewRefundKeyIsUsedOnlyAfterADefinitiveDecline() {
+        declinedRefunds = 1;
+
+        flow().refund(owner, reservationId);
+
+        assertEquals(List.of(CancellationFlow.refundKey(paymentId, 1)), refundKeys);
+    }
+
+    @Test
+    void refundKeyFitsTheStoredColumn() {
+        assertTrue(CancellationFlow.refundKey(paymentId, 1).length() <= 255);
     }
 
     @Test
@@ -93,13 +104,20 @@ class CancellationFlowTest {
     }
 
     @Test
-    void retryIsOfferedOnlyWhenARepeatCanChangeTheResult() {
+    void refundThatNeverStartedCanBeStarted() {
         assertEquals("İadeyi başlat", CancellationFlow.retryLabel(null));
-        assertEquals("İadeyi tekrar dene", CancellationFlow.retryLabel(RefundStatus.DECLINED));
-        assertEquals("İadeyi tamamla", CancellationFlow.retryLabel(RefundStatus.PROVIDER_APPROVED));
-        assertNull(CancellationFlow.retryLabel(RefundStatus.PENDING));
-        assertNull(CancellationFlow.retryLabel(RefundStatus.UNKNOWN));
-        assertNull(CancellationFlow.retryLabel(RefundStatus.COMPLETED));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DECLINED, İadeyi tekrar dene", "PROVIDER_APPROVED, İadeyi tamamla"})
+    void retryIsOfferedWhenARepeatCanChangeTheResult(RefundStatus status, String label) {
+        assertEquals(label, CancellationFlow.retryLabel(status));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RefundStatus.class, names = {"PENDING", "UNKNOWN", "COMPLETED"})
+    void retryIsNotOfferedWhenARepeatCannotChangeTheResult(RefundStatus status) {
+        assertNull(CancellationFlow.retryLabel(status));
     }
 
     private CancellationFlow flow() {

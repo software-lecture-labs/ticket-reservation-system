@@ -49,10 +49,22 @@ class PaymentOverviewServiceTest {
             stub(RefundRepository.class, (method, arguments) -> List.copyOf(refunds)));
 
     @Test
-    void onlyTheOwnerCanReadAReservationsPayment() {
+    void visitorCannotReadAPayment() {
         assertKind(DomainException.Kind.UNAUTHENTICATED, () -> service.find(null, reservation.getId()));
+    }
+
+    @Test
+    void reservationNumberIsRequired() {
         assertKind(DomainException.Kind.VALIDATION, () -> service.find(OWNER, null));
+    }
+
+    @Test
+    void anotherUserCannotReadTheOwnersPayment() {
         assertKind(DomainException.Kind.FORBIDDEN, () -> service.find(new UUID(0, 2), reservation.getId()));
+    }
+
+    @Test
+    void unknownReservationIsNotFound() {
         assertKind(DomainException.Kind.NOT_FOUND, () -> service.find(OWNER, new UUID(0, 3)));
     }
 
@@ -66,49 +78,70 @@ class PaymentOverviewServiceTest {
     }
 
     @Test
-    void declinedAttemptsAreCountedAndTheLiveAttemptWins() {
-        Payment declined = payment("first", NOW);
-        declined.decline(NOW);
+    void declinedAttemptIsReportedAndCounted() {
+        payment("first", NOW).decline(NOW);
 
-        PaymentOverview afterDecline = service.find(OWNER, reservation.getId());
-        assertEquals(PaymentStatus.DECLINED, afterDecline.payment());
-        assertEquals(1, afterDecline.declinedPayments());
+        PaymentOverview overview = service.find(OWNER, reservation.getId());
 
-        Payment approved = payment("second", NOW.plusSeconds(1));
-        approved.approve("charge", NOW.plusSeconds(1));
-        ticket = Ticket.issue(approved, NOW.plusSeconds(1));
-        PaymentOverview paid = service.find(OWNER, reservation.getId());
-
-        assertEquals(approved.getId(), paid.paymentId());
-        assertEquals(PaymentStatus.APPROVED, paid.payment());
-        assertEquals(ticket.getCode(), paid.ticket().code());
-        assertEquals(1, paid.declinedPayments());
-        assertNull(paid.refund());
+        assertEquals(PaymentStatus.DECLINED, overview.payment());
+        assertEquals(1, overview.declinedPayments());
     }
 
     @Test
-    void refundStateIsReportedAndAnInvalidatedTicketIsHidden() {
-        Payment approved = payment("first", NOW);
-        approved.approve("charge", NOW);
-        ticket = Ticket.issue(approved, NOW);
-        Refund declined = Refund.request(approved, OWNER, "refund-one", NOW);
-        declined.decline(NOW);
-        refunds.add(declined);
+    void approvedAttemptAfterADeclineIsShownWithItsTicket() {
+        payment("first", NOW).decline(NOW);
+        Payment approved = payment("second", NOW.plusSeconds(1));
+        approved.approve("charge", NOW.plusSeconds(1));
+        ticket = Ticket.issue(approved, NOW.plusSeconds(1));
 
-        PaymentOverview afterDecline = service.find(OWNER, reservation.getId());
-        assertEquals(RefundStatus.DECLINED, afterDecline.refund());
-        assertEquals(1, afterDecline.declinedRefunds());
+        PaymentOverview overview = service.find(OWNER, reservation.getId());
 
+        assertEquals(approved.getId(), overview.paymentId());
+        assertEquals(PaymentStatus.APPROVED, overview.payment());
+        assertEquals(ticket.getCode(), overview.ticket().code());
+        assertEquals(1, overview.declinedPayments());
+        assertNull(overview.refund());
+    }
+
+    @Test
+    void declinedRefundIsReportedAndCounted() {
+        Payment approved = paidWithTicket();
+        declinedRefund(approved);
+
+        PaymentOverview overview = service.find(OWNER, reservation.getId());
+
+        assertEquals(RefundStatus.DECLINED, overview.refund());
+        assertEquals(1, overview.declinedRefunds());
+    }
+
+    @Test
+    void completedRefundAfterADeclineIsShownAndTheInvalidatedTicketIsHidden() {
+        Payment approved = paidWithTicket();
+        declinedRefund(approved);
         Refund completed = Refund.request(approved, OWNER, "refund-two", NOW.plusSeconds(1));
         completed.approveByProvider("refund", NOW.plusSeconds(1));
         completed.complete(NOW.plusSeconds(1));
         refunds.add(completed);
         ticket.invalidate(NOW.plusSeconds(1));
-        PaymentOverview refunded = service.find(OWNER, reservation.getId());
 
-        assertEquals(RefundStatus.COMPLETED, refunded.refund());
-        assertEquals(1, refunded.declinedRefunds());
-        assertNull(refunded.ticket());
+        PaymentOverview overview = service.find(OWNER, reservation.getId());
+
+        assertEquals(RefundStatus.COMPLETED, overview.refund());
+        assertEquals(1, overview.declinedRefunds());
+        assertNull(overview.ticket());
+    }
+
+    private Payment paidWithTicket() {
+        Payment approved = payment("first", NOW);
+        approved.approve("charge", NOW);
+        ticket = Ticket.issue(approved, NOW);
+        return approved;
+    }
+
+    private void declinedRefund(Payment approved) {
+        Refund declined = Refund.request(approved, OWNER, "refund-one", NOW);
+        declined.decline(NOW);
+        refunds.add(declined);
     }
 
     private Payment payment(String key, Instant createdAt) {

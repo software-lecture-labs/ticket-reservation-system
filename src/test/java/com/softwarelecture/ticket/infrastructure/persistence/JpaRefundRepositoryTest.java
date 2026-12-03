@@ -29,6 +29,11 @@ class JpaRefundRepositoryTest {
     private static final UUID USER_ID = new UUID(0L, 2L);
     private static final UUID MISSING_ID = new UUID(0L, 3L);
     private static final UUID BLOCKED_ID = new UUID(0L, 4L);
+    private static final String REQUESTER_KEY_JPQL = """
+            SELECT r FROM Refund r
+            WHERE r.requestedByUserId = :userId AND r.idempotencyKey = :idempotencyKey
+            """.strip();
+    private static final String PAYMENT_JPQL = "SELECT r FROM Refund r WHERE r.paymentId = :paymentId";
     private static final String KEY = "refund-key";
 
     @Test
@@ -48,55 +53,91 @@ class JpaRefundRepositoryTest {
     }
 
     @Test
-    void findsRefundByIdOrReturnsEmpty() throws ReflectiveOperationException {
+    void findsARefundById() throws ReflectiveOperationException {
         Refund refund = refund(payment());
-        JpaRefundRepository repository = repository(stub(EntityManager.class, (proxy, method, args) -> {
-            assertEquals("find", method.getName());
-            assertEquals(2, args.length);
-            assertSame(Refund.class, args[0]);
-            return refund.getId().equals(args[1]) ? refund : null;
-        }));
 
-        assertEquals(Optional.of(refund), repository.findById(refund.getId()));
-        assertEquals(Optional.empty(), repository.findById(MISSING_ID));
+        assertEquals(Optional.of(refund), repository(findManager(refund)).findById(refund.getId()));
     }
 
     @Test
-    void bindsRequesterAndKeyAndHandlesMissingRefund() throws ReflectiveOperationException {
+    void missingRefundIsEmpty() throws ReflectiveOperationException {
         Refund refund = refund(payment());
-        String jpql = """
-                SELECT r FROM Refund r
-                WHERE r.requestedByUserId = :userId AND r.idempotencyKey = :idempotencyKey
-                """.strip();
+
+        assertEquals(Optional.empty(), repository(findManager(refund)).findById(MISSING_ID));
+    }
+
+    @Test
+    void findsARefundByRequesterAndKey() throws ReflectiveOperationException {
+        Refund refund = refund(payment());
         JpaRefundRepository found = repository(queryManager(
-                jpql, Map.of("userId", USER_ID, "idempotencyKey", KEY), "getSingleResultOrNull", refund));
-        JpaRefundRepository missing = repository(queryManager(
-                jpql, Map.of("userId", USER_ID, "idempotencyKey", "missing-key"), "getSingleResultOrNull", null));
+                REQUESTER_KEY_JPQL, Map.of("userId", USER_ID, "idempotencyKey", KEY), "getSingleResultOrNull", refund));
 
         assertEquals(Optional.of(refund), found.findByRequestedByUserIdAndIdempotencyKey(USER_ID, KEY));
+    }
+
+    @Test
+    void unknownRequesterKeyIsEmpty() throws ReflectiveOperationException {
+        JpaRefundRepository missing = repository(queryManager(REQUESTER_KEY_JPQL,
+                Map.of("userId", USER_ID, "idempotencyKey", "missing-key"), "getSingleResultOrNull", null));
+
         assertEquals(Optional.empty(), missing.findByRequestedByUserIdAndIdempotencyKey(USER_ID, "missing-key"));
     }
 
     @Test
-    void bindsPaymentIdAndReturnsAllAttemptsIncludingDeclines() throws ReflectiveOperationException {
+    void returnsAllRefundAttemptsOfAPaymentIncludingDeclines() throws ReflectiveOperationException {
         Payment payment = payment();
         Refund declined = Refund.request(payment, USER_ID, "earlier-key", NOW);
         declined.decline(NOW);
         List<Refund> attempts = List.of(declined, refund(payment));
-        String jpql = "SELECT r FROM Refund r WHERE r.paymentId = :paymentId";
         JpaRefundRepository found = repository(queryManager(
-                jpql, Map.of("paymentId", payment.getId()), "getResultList", attempts));
-        JpaRefundRepository missing = repository(queryManager(
-                jpql, Map.of("paymentId", MISSING_ID), "getResultList", List.of()));
+                PAYMENT_JPQL, Map.of("paymentId", payment.getId()), "getResultList", attempts));
 
         assertEquals(attempts, found.findByPaymentId(payment.getId()));
+    }
+
+    @Test
+    void paymentWithoutRefundsHasAnEmptyList() throws ReflectiveOperationException {
+        JpaRefundRepository missing = repository(queryManager(
+                PAYMENT_JPQL, Map.of("paymentId", MISSING_ID), "getResultList", List.of()));
+
         assertEquals(List.of(), missing.findByPaymentId(MISSING_ID));
     }
 
     @Test
-    void requestsPessimisticWriteAndTranslatesLockTimeout() throws ReflectiveOperationException {
+    void lockedReadRequestsAPessimisticWriteLock() throws ReflectiveOperationException {
         Refund refund = refund(payment());
-        JpaRefundRepository repository = repository(stub(EntityManager.class, (proxy, method, args) -> {
+
+        assertEquals(Optional.of(refund), repository(lockManager(refund)).findByIdForUpdate(refund.getId()));
+    }
+
+    @Test
+    void lockedReadOfAMissingRefundIsEmpty() throws ReflectiveOperationException {
+        Refund refund = refund(payment());
+
+        assertEquals(Optional.empty(), repository(lockManager(refund)).findByIdForUpdate(MISSING_ID));
+    }
+
+    @Test
+    void lockTimeoutIsReportedAsAConflict() throws ReflectiveOperationException {
+        JpaRefundRepository repository = repository(lockManager(refund(payment())));
+
+        DomainException conflict = assertThrows(DomainException.class, () -> repository.findByIdForUpdate(BLOCKED_ID));
+
+        assertEquals(DomainException.Kind.CONFLICT, conflict.getKind());
+    }
+
+    private static EntityManager findManager(Refund refund) {
+        return stub(EntityManager.class, (proxy, method, args) -> {
+            assertEquals("find", method.getName());
+            assertEquals(2, args.length);
+            assertSame(Refund.class, args[0]);
+            return refund.getId().equals(args[1]) ? refund : null;
+        });
+    }
+
+    /** Kilitli okumayı denetler; {@code BLOCKED_ID} için kilit zaman aşımı verir. */
+    private static EntityManager lockManager(Refund refund) {
+        return stub(EntityManager.class, (proxy, method, args) -> {
             assertEquals("find", method.getName());
             assertEquals(4, args.length);
             assertSame(Refund.class, args[0]);
@@ -106,12 +147,7 @@ class JpaRefundRepositoryTest {
                 throw new LockTimeoutException();
             }
             return refund.getId().equals(args[1]) ? refund : null;
-        }));
-
-        assertEquals(Optional.of(refund), repository.findByIdForUpdate(refund.getId()));
-        assertEquals(Optional.empty(), repository.findByIdForUpdate(MISSING_ID));
-        DomainException conflict = assertThrows(DomainException.class, () -> repository.findByIdForUpdate(BLOCKED_ID));
-        assertEquals(DomainException.Kind.CONFLICT, conflict.getKind());
+        });
     }
 
     private static EntityManager queryManager(String jpql, Map<String, ?> expectedParameters,

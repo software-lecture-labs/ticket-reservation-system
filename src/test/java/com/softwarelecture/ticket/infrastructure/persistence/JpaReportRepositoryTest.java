@@ -144,20 +144,32 @@ class JpaReportRepositoryTest {
 
     @Test
     void countsReservationsWithinDateRange() {
+        persistReservationsAroundTheRange();
+
+        assertEquals(2L, repository.countReservations(FROM, TO));
+    }
+
+    @Test
+    void countsReservationsOfAStatusWithinDateRange() {
+        persistReservationsAroundTheRange();
+
+        assertEquals(2L, repository.countReservationsByStatus(FROM, TO, ReservationStatus.ACTIVE));
+    }
+
+    @Test
+    void statusWithoutReservationsCountsZero() {
+        persistReservationsAroundTheRange();
+
+        assertEquals(0L, repository.countReservationsByStatus(FROM, TO, ReservationStatus.CANCELLED));
+    }
+
+    /** Aralıktan önce, başında, içinde ve bitişinde birer etkin rezervasyon; yalnız ortadaki ikisi sayılır. */
+    private void persistReservationsAroundTheRange() {
         persist(reservation(FROM.minusSeconds(1)));
         persist(reservation(FROM));
         persist(reservation(INSIDE));
         persist(reservation(TO));
-
         flushAndClear();
-
-        assertEquals(2L, repository.countReservations(FROM, TO));
-
-        assertEquals(2L, repository.countReservationsByStatus(
-                FROM, TO, ReservationStatus.ACTIVE));
-
-        assertEquals(0L, repository.countReservationsByStatus(
-                FROM, TO, ReservationStatus.CANCELLED));
     }
 
     @Test
@@ -213,15 +225,27 @@ class JpaReportRepositoryTest {
     }
 
     @Test
-    void emptyDateRangeReturnsZeroAndEmptyList() {
+    void emptyDatabaseHasNoEvents() {
         assertTrue(repository.findEvents(FROM, TO).isEmpty());
+    }
 
+    @Test
+    void emptyDatabaseCountsNoReservations() {
         assertEquals(0L, repository.countReservations(FROM, TO));
+    }
 
-        assertEquals(0L, repository.countReservationsByStatus(
-                FROM, TO, ReservationStatus.REFUNDED));
+    @Test
+    void emptyDatabaseCountsNoReservationsOfAStatus() {
+        assertEquals(0L, repository.countReservationsByStatus(FROM, TO, ReservationStatus.REFUNDED));
+    }
 
+    @Test
+    void emptyDatabaseCollectedNothing() {
         assertAmount("0", repository.sumCollectedPayments(FROM, TO));
+    }
+
+    @Test
+    void emptyDatabaseRefundedNothing() {
         assertAmount("0", repository.sumCompletedRefunds(FROM, TO));
     }
 

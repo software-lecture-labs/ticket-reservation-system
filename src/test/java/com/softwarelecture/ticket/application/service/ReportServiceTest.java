@@ -13,7 +13,11 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -162,11 +166,17 @@ class ReportServiceTest {
         assertInvalidRange(FROM, FROM);
     }
 
-    @Test
-    void rejectsMissingDates() {
-        assertInvalidRange(null, TO);
-        assertInvalidRange(FROM, null);
-        assertInvalidRange(null, null);
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missingDates")
+    void rejectsMissingDates(String reason, Instant from, Instant to) {
+        assertInvalidRange(from, to);
+    }
+
+    static Stream<Arguments> missingDates() {
+        return Stream.of(
+                Arguments.of("başlangıç yok", null, TO),
+                Arguments.of("bitiş yok", FROM, null),
+                Arguments.of("ikisi de yok", null, null));
     }
 
     private void assertInvalidRange(Instant from, Instant to) {

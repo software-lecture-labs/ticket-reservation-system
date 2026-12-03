@@ -20,12 +20,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.stream.Stream;
 import org.eclipse.persistence.jpa.PersistenceProvider;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -140,52 +144,89 @@ class JpaEventRepositorySearchTest {
         assertEquals(List.of(HAMLET), titles(criteria(null, null, null, theatre.getId(), null)));
     }
 
-    @Test
-    void filtersByCityIgnoringCase() {
-        assertEquals(List.of(ROCK, HAMLET), titles(criteria(null, null, "ANKARA", null, null)));
-        assertEquals(List.of(JAZZ), titles(criteria(null, null, "bursa", null, null)));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cities")
+    void filtersByCityIgnoringCase(String city, List<String> expected) {
+        assertEquals(expected, titles(criteria(null, null, city, null, null)));
+    }
+
+    static Stream<Arguments> cities() {
+        return Stream.of(
+                Arguments.of("ANKARA", List.of(ROCK, HAMLET)),
+                Arguments.of("bursa", List.of(JAZZ)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("titleQueries")
+    void filtersByTitleIgnoringCaseAndTreatingWildcardsAsText(String title, List<String> expected) {
+        assertEquals(expected, titles(criteria(null, null, null, null, title)));
+    }
+
+    static Stream<Arguments> titleQueries() {
+        return Stream.of(
+                Arguments.of("ROCK", List.of(ROCK)),
+                Arguments.of("100%", List.of(JAZZ)),
+                Arguments.of("%", List.of(JAZZ)),
+                Arguments.of("_", List.of()));
     }
 
     @Test
-    void filtersByTitleIgnoringCaseAndTreatingWildcardsAsText() {
-        assertEquals(List.of(ROCK), titles(criteria(null, null, null, null, "ROCK")));
-        assertEquals(List.of(JAZZ), titles(criteria(null, null, null, null, "100%")));
-        assertEquals(List.of(JAZZ), titles(criteria(null, null, null, null, "%")));
-        assertTrue(titles(criteria(null, null, null, null, "_")).isEmpty());
-    }
-
-    @Test
-    void combinesAllFiltersAndPaginates() {
+    void combinesAllFilters() {
         EventCriteria combined = criteria(JAN_10, FEB_01, "Ankara", music.getId(), "gece");
+
         assertEquals(List.of(ROCK), titles(combined));
         assertEquals(1, repository.count(combined));
+    }
 
+    @Test
+    void paginatesTheResults() {
         EventCriteria all = criteria(null, null, null, null, null);
+
         assertEquals(List.of(JAZZ), repository.search(all, 1, 1).stream().map(Event::getTitle).toList());
     }
 
     @Test
-    void listsOnlyInactiveEventsIncludingPastOnesNewestFirst() throws ReflectiveOperationException {
+    void listsOnlyInactiveEventsIncludingPastOnesNewestFirst() {
+        persistPastInactiveEvent();
+
+        assertEquals(List.of("Pasif Gosteri", "Eski Gosteri"),
+                repository.findInactive(0, 10).stream().map(Event::getTitle).toList());
+    }
+
+    @Test
+    void paginatesInactiveEvents() {
+        persistPastInactiveEvent();
+
+        assertEquals(List.of("Eski Gosteri"),
+                repository.findInactive(1, 1).stream().map(Event::getTitle).toList());
+    }
+
+    @Test
+    void countsInactiveEvents() {
+        persistPastInactiveEvent();
+
+        assertEquals(2, repository.countInactive());
+    }
+
+    @Test
+    void findsAnEventById() {
+        Event stored = repository.search(criteria(null, null, null, null, HAMLET), 0, 1).get(0);
+
+        assertEquals(Optional.of(HAMLET), repository.findById(stored.getId()).map(Event::getTitle));
+    }
+
+    @Test
+    void unknownIdFindsNothing() {
+        assertTrue(repository.findById(-1L).isEmpty());
+    }
+
+    private void persistPastInactiveEvent() {
         entityManager.getTransaction().begin();
         Event past = persist(Event.create("Eski Gosteri", "Salon A", Instant.parse("2020-01-01T18:00:00Z"),
                 10, BigDecimal.TEN));
         past.deactivate();
         entityManager.getTransaction().commit();
         entityManager.clear();
-
-        assertEquals(List.of("Pasif Gosteri", "Eski Gosteri"),
-                repository.findInactive(0, 10).stream().map(Event::getTitle).toList());
-        assertEquals(List.of("Eski Gosteri"),
-                repository.findInactive(1, 1).stream().map(Event::getTitle).toList());
-        assertEquals(2, repository.countInactive());
-    }
-
-    @Test
-    void findsEventsById() {
-        Event stored = repository.search(criteria(null, null, null, null, HAMLET), 0, 1).get(0);
-
-        assertEquals(Optional.of(HAMLET), repository.findById(stored.getId()).map(Event::getTitle));
-        assertTrue(repository.findById(-1L).isEmpty());
     }
 
     /** persistence.xml taraması yerine yalnızca katalog varlıklarını tanıtan test birimi. */

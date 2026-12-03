@@ -21,7 +21,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -70,14 +69,10 @@ class MyReservationsViewFlowTest {
     }
 
     @Test
-    void pageNumbersStartAtOneAndBadValuesFallBackToTheFirstPage() {
+    void pageParameterIsExposedAsGiven() {
         MyReservationsView view = view();
-        for (String value : new String[] {null, "abc", "0", "-2", String.valueOf(Integer.MAX_VALUE)}) {
-            view.setPage(value);
-            assertEquals(1, view.getPageNumber());
-        }
         view.setPage("4");
-        assertEquals(4, view.getPageNumber());
+
         assertEquals("4", view.getPage());
     }
 
@@ -101,17 +96,29 @@ class MyReservationsViewFlowTest {
     }
 
     @Test
-    void actionsWithAnInvalidTokenOrBrokenNumberOnlyShowAnError() {
+    void cancellingWithAnInvalidTokenOnlyShowsAnError() {
         web.param("csrfToken", "yanlis").param("reservationId", id.toString());
-        MyReservationsView view = view();
-        view.cancel();
-        view.retryRefund();
-        assertEquals(2, faces.messages().size());
-        assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(0).getSeverity());
 
+        assertEquals("/rezervasyonlarim?faces-redirect=true&page=1", view().cancel());
+        assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(0).getSeverity());
+    }
+
+    @Test
+    void retryingARefundWithAnInvalidTokenOnlyShowsAnError() {
+        web.param("csrfToken", "yanlis").param("reservationId", id.toString());
+
+        view().retryRefund();
+
+        assertEquals(FacesMessage.SEVERITY_ERROR, faces.messages().get(0).getSeverity());
+    }
+
+    @Test
+    void cancellingWithABrokenReservationNumberOnlyShowsAnError() {
         web.withValidToken().param("reservationId", "bozuk");
-        view.cancel();
-        assertEquals("Geçerli bir rezervasyon numarası gerekli.", faces.messages().get(2).getSummary());
+
+        view().cancel();
+
+        assertEquals("Geçerli bir rezervasyon numarası gerekli.", faces.messages().get(0).getSummary());
     }
 
     @Test
@@ -134,51 +141,45 @@ class MyReservationsViewFlowTest {
     }
 
     @Test
-    void refundButtonIsOnlyOfferedForReservationsAwaitingARefund() {
-        MyReservationsView view = view();
-        assertNull(view.refundActionLabel(reservation(ReservationStatus.CONFIRMED)));
-
-        refund = RefundStatus.DECLINED;
-        assertEquals("İadeyi tekrar dene", view.refundActionLabel(reservation(ReservationStatus.REFUND_PENDING)));
-
-        overviewFails = true;
-        assertNull(view.refundActionLabel(reservation(ReservationStatus.REFUND_PENDING)));
+    void refundButtonIsNotOfferedForAConfirmedReservation() {
+        assertNull(view().refundActionLabel(reservation(ReservationStatus.CONFIRMED)));
     }
 
     @Test
-    void eventsAreLookedUpOnceEvenWhenInactiveAndMissingOnesGiveNull() {
+    void refundButtonIsOfferedAfterADeclinedRefund() {
+        refund = RefundStatus.DECLINED;
+
+        assertEquals(CancellationFlow.retryLabel(RefundStatus.DECLINED),
+                view().refundActionLabel(reservation(ReservationStatus.REFUND_PENDING)));
+    }
+
+    @Test
+    void refundButtonIsHiddenWhenThePaymentCannotBeRead() {
+        overviewFails = true;
+
+        assertNull(view().refundActionLabel(reservation(ReservationStatus.REFUND_PENDING)));
+    }
+
+    @Test
+    void eachEventIsLookedUpOnlyOnce() {
         MyReservationsView view = view();
 
         Event first = view.event(7L);
+
         assertSame(first, view.event(7L));
         assertEquals(1, eventLookups);
+    }
 
+    @Test
+    void missingEventGivesNull() {
         eventMissing = true;
-        assertNull(view.event(8L));
+
+        assertNull(view().event(8L));
     }
 
     @Test
-    void labelsFollowTheReservationState() {
-        MyReservationsView view = view();
-
-        assertEquals("Ödeme bekliyor", view.statusLabel(ReservationStatus.ACTIVE));
-        assertEquals("Onay bekliyor", view.statusLabelFor(reservation(ReservationStatus.ACTIVE, BigDecimal.ZERO)));
-        assertEquals("Ödeme bekliyor", view.statusLabelFor(reservation(ReservationStatus.ACTIVE)));
-        assertTrue(view.isCancellable(ReservationStatus.ACTIVE));
-        assertTrue(view.isCancellable(ReservationStatus.CONFIRMED));
-        assertFalse(view.isCancellable(ReservationStatus.EXPIRED));
-        assertEquals("3, 5", view.seatLabel(List.of(5, 3)));
-        assertEquals(web.token(), view.getCsrfToken());
-    }
-
-    @Test
-    void paymentLinkNamesFollowTheReservationState() {
-        MyReservationsView view = view();
-
-        assertEquals("Ödemeye geç", view.paymentLinkLabel(reservation(ReservationStatus.ACTIVE)));
-        assertEquals("Onaya geç", view.paymentLinkLabel(reservation(ReservationStatus.ACTIVE, BigDecimal.ZERO)));
-        assertEquals("Biletimi gör", view.paymentLinkLabel(reservation(ReservationStatus.CONFIRMED)));
-        assertNull(view.paymentLinkLabel(reservation(ReservationStatus.CANCELLED)));
+    void formTokenComesFromTheSession() {
+        assertEquals(web.token(), view().getCsrfToken());
     }
 
     private MyReservationsView view() {

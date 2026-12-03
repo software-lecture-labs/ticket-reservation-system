@@ -25,9 +25,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -72,11 +76,18 @@ class EventServiceTest {
     }
 
     @Test
-    void createLinksVenueAndCategoryAndListsEvent() {
+    void createLinksVenueAndCategory() {
         Event created = service.create(valid());
+
         assertEquals(1L, created.getVenueId());
         assertEquals(1L, created.getCategoryId());
         assertEquals("Ankara Sahne", created.getVenue());
+    }
+
+    @Test
+    void createdEventIsListed() {
+        Event created = service.create(valid());
+
         assertEquals(List.of(created), service.listUpcoming());
     }
 
@@ -85,16 +96,22 @@ class EventServiceTest {
         assertEquals(0, service.create(command(1L, 1L, START, 10, "0.00")).getTicketPrice().signum());
     }
 
-    @Test
-    void createRejectsInvalidInputWithoutSaving() {
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(1L, 1L, NOW, 10, "10"))));
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(1L, 1L, START, 10, "-1"))));
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(1L, 1L, START, 0, "10"))));
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(99L, 1L, START, 10, "10"))));
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(1L, 99L, START, 10, "10"))));
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(null, 1L, START, 10, "10"))));
-        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command(1L, null, START, 10, "10"))));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidCommands")
+    void createRejectsInvalidInputWithoutSaving(String reason, SaveEvent command) {
+        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.create(command)));
         assertTrue(events.values.isEmpty());
+    }
+
+    static Stream<Arguments> invalidCommands() {
+        return Stream.of(
+                Arguments.of("başlangıç şimdi", command(1L, 1L, NOW, 10, "10")),
+                Arguments.of("fiyat negatif", command(1L, 1L, START, 10, "-1")),
+                Arguments.of("kapasite sıfır", command(1L, 1L, START, 0, "10")),
+                Arguments.of("mekân bilinmiyor", command(99L, 1L, START, 10, "10")),
+                Arguments.of("kategori bilinmiyor", command(1L, 99L, START, 10, "10")),
+                Arguments.of("mekân yok", command(null, 1L, START, 10, "10")),
+                Arguments.of("kategori yok", command(1L, null, START, 10, "10")));
     }
 
     @Test
@@ -147,62 +164,118 @@ class EventServiceTest {
     }
 
     @Test
-    void updateAndDeactivateReportMissingEvent() {
+    void updateReportsMissingEvent() {
         assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.update(404L, valid())));
+    }
+
+    @Test
+    void deactivateReportsMissingEvent() {
         assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.deactivate(404L)));
     }
 
     @Test
-    void deactivatedEventIsHiddenFromCatalogAndBlocksReservationsUntilReactivated() {
+    void deactivatedEventIsHiddenFromTheCatalog() {
+        Event event = service.create(valid());
+
+        service.deactivate(event.getId());
+
+        assertTrue(service.listUpcoming().isEmpty());
+    }
+
+    @Test
+    void deactivatedEventCannotBeOpened() {
+        Long id = service.create(valid()).getId();
+
+        service.deactivate(id);
+
+        assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.find(id)));
+    }
+
+    @Test
+    void deactivatedEventBlocksReservations() {
+        Event event = service.create(valid());
+
+        service.deactivate(event.getId());
+
+        assertEquals(DomainException.Kind.CONFLICT, kindOf(() -> event.requireReservationAllowed(NOW)));
+    }
+
+    @Test
+    void reactivatedEventIsListedAndCanBeOpenedAgain() {
         Event event = service.create(valid());
         service.deactivate(event.getId());
-        assertTrue(service.listUpcoming().isEmpty());
-        Long id = event.getId();
-        assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.find(id)));
-        assertEquals(DomainException.Kind.CONFLICT, kindOf(() -> event.requireReservationAllowed(NOW)));
-        service.activate(id);
+
+        service.activate(event.getId());
+
         assertEquals(List.of(event), service.listUpcoming());
-        assertEquals(event, service.find(id));
+        assertEquals(event, service.find(event.getId()));
+    }
+
+    @ParameterizedTest(name = "sayfa {0}, boyut {1}")
+    @MethodSource("invalidPaging")
+    void searchRejectsInvalidPaging(int page, int size) {
+        EventSearch search = new EventSearch(null, null, null, null, null, page, size);
+
+        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.search(search)));
+    }
+
+    static Stream<Arguments> invalidPaging() {
+        return Stream.of(
+                Arguments.of(-1, 10),
+                Arguments.of(0, 0),
+                Arguments.of(0, EventSearch.MAX_SIZE + 1),
+                Arguments.of(Integer.MAX_VALUE, 2));
     }
 
     @Test
-    void searchRejectsInvalidPaging() {
-        for (int[] paging : new int[][] {{-1, 10}, {0, 0}, {0, EventSearch.MAX_SIZE + 1}, {Integer.MAX_VALUE, 2}}) {
-            EventSearch search = new EventSearch(null, null, null, null, null, paging[0], paging[1]);
-            assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.search(search)));
-        }
-    }
-
-    @Test
-    void inactiveListHoldsOnlyDeactivatedEventsUntilTheyAreReactivated() {
-        Event kept = service.create(valid());
+    void inactiveListHoldsOnlyDeactivatedEvents() {
+        service.create(valid());
         Event removed = service.create(command(1L, 1L, START.plusSeconds(60), 10, "10"));
+
         service.deactivate(removed.getId());
 
         EventPage inactive = service.listInactive(0, 10);
         assertEquals(List.of(removed), inactive.items());
         assertEquals(1, inactive.totalElements());
+    }
+
+    @Test
+    void deactivatingOneEventKeepsTheOthersInTheCatalog() {
+        Event kept = service.create(valid());
+        Event removed = service.create(command(1L, 1L, START.plusSeconds(60), 10, "10"));
+
+        service.deactivate(removed.getId());
+
         assertEquals(List.of(kept), service.listUpcoming());
+    }
+
+    @Test
+    void reactivatedEventLeavesTheInactiveList() {
+        Event removed = service.create(valid());
+        service.deactivate(removed.getId());
 
         service.activate(removed.getId());
+
         assertEquals(0, service.listInactive(0, 10).totalElements());
     }
 
     @Test
-    void historyLookupReturnsDeactivatedEventsButStillReportsMissingOnes() {
+    void historyLookupReturnsDeactivatedEvents() {
         Event event = service.create(valid());
         service.deactivate(event.getId());
 
         assertEquals(event, service.findIncludingInactive(event.getId()));
-        assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.findIncludingInactive(404L)));
     }
 
     @Test
-    void inactiveListRejectsInvalidPaging() {
-        for (int[] paging : new int[][] {{-1, 10}, {0, 0}, {0, EventSearch.MAX_SIZE + 1}, {Integer.MAX_VALUE, 2}}) {
-            assertEquals(DomainException.Kind.VALIDATION,
-                    kindOf(() -> service.listInactive(paging[0], paging[1])));
-        }
+    void historyLookupStillReportsMissingEvents() {
+        assertEquals(DomainException.Kind.NOT_FOUND, kindOf(() -> service.findIncludingInactive(404L)));
+    }
+
+    @ParameterizedTest(name = "sayfa {0}, boyut {1}")
+    @MethodSource("invalidPaging")
+    void inactiveListRejectsInvalidPaging(int page, int size) {
+        assertEquals(DomainException.Kind.VALIDATION, kindOf(() -> service.listInactive(page, size)));
     }
 
     @Test
@@ -212,20 +285,34 @@ class EventServiceTest {
     }
 
     @Test
-    void searchBuildsCriteriaAndReturnsRequestedPage() {
-        for (int i = 0; i < 3; i++) {
-            service.create(command(1L, 1L, START.plusSeconds(i * 60L), 10, "10"));
-        }
+    void searchReturnsTheRequestedPage() {
+        createThreeEvents();
+
         EventPage page = service.search(new EventSearch(null, null, " Ankara ", 1L, " konser ", 1, 2));
+
         assertEquals(1, page.items().size());
         assertEquals(3, page.totalElements());
         assertEquals(1, page.page());
         assertEquals(2, page.size());
+    }
+
+    @Test
+    void searchPassesTrimmedCriteriaAtTheCurrentTime() {
+        createThreeEvents();
+
+        service.search(new EventSearch(null, null, " Ankara ", 1L, " konser ", 1, 2));
+
         EventCriteria used = events.lastCriteria;
         assertEquals("Ankara", used.city());
         assertEquals("konser", used.title());
         assertEquals(1L, used.categoryId());
         assertEquals(NOW, used.now());
+    }
+
+    private void createThreeEvents() {
+        for (int i = 0; i < 3; i++) {
+            service.create(command(1L, 1L, START.plusSeconds(i * 60L), 10, "10"));
+        }
     }
 
     private static void setId(Object target, Long id) throws ReflectiveOperationException {
